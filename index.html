@@ -128,7 +128,7 @@ function api(fn, args, post){
 var AUTH = {who: BOOT.who, key: BOOT.key};
 var COL = ['#7C3A2D','#C3623F','#B08A2E','#4F7A5A','#5B6F8E','#9A6B8F','#8a766c','#3a2a24','#D49A6A','#6E8B74'];
 var S = {tab:'timer', data:null, toast:null, bau:false, cat:'', note:'', addTask:'', addKind:'bau', addMins:'', addDay:'today',
-  open:'', busy:false, rWho:'all', rPer:'tw', rBy:'stone', report:null, skew:0, runNote:'', openDay:'', cancelAsk:0, fb:null, rView:'pie', tip:null};
+  open:'', busy:false, rWho:BOOT.who || 'all', rPer:'tw', rBy:'stone', report:null, skew:0, runNote:'', openDay:'', cancelAsk:0, fb:null, rView:'pie', tip:null};
 
 function el(tag, attrs, kids){
   var e = document.createElement(tag);
