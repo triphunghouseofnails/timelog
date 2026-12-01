@@ -47,6 +47,8 @@ textarea.text{display:block;width:100%;min-height:110px;padding:10px;border:1px 
 .piewrap path{cursor:pointer;transition:opacity .15s}
 .pietip{position:absolute;pointer-events:none;background:#3a2a24;color:#fff;font-size:13px;line-height:1.35;padding:6px 10px;border-radius:6px;max-width:240px;z-index:3}
 .seclabel{font-size:15px}
+.donewhen{font-size:12.5px;line-height:1.45;color:#5c4a42;background:#FAF2EB;border-radius:6px;padding:7px 9px;white-space:pre-line;text-align:left}
+.donewhen b{display:block;font-size:11px;color:#8a766c;font-variant:small-caps;letter-spacing:.04em;font-weight:600}
 .daycard .label{font-size:14px}
 .daycard b{font-size:27px}
 .rephead{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -148,11 +150,11 @@ function addDays(key, n){ var d = new Date(key + 'T12:00:00Z'); d.setUTCDate(d.g
 function niceDay(key){ var d = new Date(key + 'T12:00:00Z');
   return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' +
     ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]; }
-/* Long date for the top bar, e.g. Tuesday 1st December 26. */
+/* Long date for the top bar, e.g. Tuesday 1st December 2026. */
 function longDay(key){ var d = new Date(key + 'T12:00:00Z'), n = d.getUTCDate();
   var th = (n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({1:'st',2:'nd',3:'rd'})[n % 10] || 'th';
   return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getUTCDay()] + ' ' + n + th + ' ' +
-    ['January','February','March','April','May','June','July','August','September','October','November','December'][d.getUTCMonth()] + ' ' + String(d.getUTCFullYear()).slice(2); }
+    ['January','February','March','April','May','June','July','August','September','October','November','December'][d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }
 function todayKey(){ return (S.data && S.data.todayKey) || new Date().toISOString().slice(0,10); }
 /* Entries say 'today', 'yesterday' or a date; this turns each into a date. */
 function keyOf(day){ return day === 'today' ? todayKey() : day === 'yesterday' ? addDays(todayKey(), -1) : day; }
@@ -307,9 +309,12 @@ function drawFeedback(){
   if (S.fb) { var t = document.getElementById('fbMsg'); if (t && document.activeElement !== t && !S.fb.focused) { S.fb.focused = true; t.focus(); } }
 }
 
+/* The pebble's "Done when" from Stones & Issues: what has to be true for it to count as done. */
+function doneWhenBox(t){ return el('div',{class:'donewhen'},[el('b',{text:'Done when'}), t]); }
 function taskButton(p, compact){
   var d = S.data, on = d.running && d.running.task === p.id;
   var kids = [el('div',{class:'row'},[el('span',{class:'name',text:p.name}), el('span',{class:'act',text:on?'Running':'Start'})])];
+  if (p.doneWhen) kids.push(doneWhenBox(p.doneWhen));
   if (!compact) {
     var pct = p.est ? Math.min(100, Math.round(p.logged/p.est*100)) : 0;
     kids.push(el('div',{class:'meta'},[el('span',{text:p.id}), el('b',{text:fmt(p.logged) + ' logged of ' + (p.est ? fmt(p.est) : 'no estimate')})]));
@@ -383,7 +388,7 @@ function viewTimer(main, d){
     [el('span',{},['BAU (not a pebble)  ', el('span',{class:'sub',text:'rostering, customer service, admin…'})])]));
   if (others.length) {
     main.appendChild(el('div',{class:'label seclabel',text:'Other pebbles this sprint (if you help)'}));
-    others.forEach(function(p){ main.appendChild(taskButton({id:p.id,name:p.name+' ('+p.owner+')'}, true)); });
+    others.forEach(function(p){ main.appendChild(taskButton({id:p.id,name:p.name+' ('+p.owner+')',doneWhen:p.doneWhen}, true)); });
   }
 }
 
@@ -417,8 +422,10 @@ function viewAdd(main, d){
     order.forEach(function(g){ sel.appendChild(groups[g]); });
     if (!seen[S.addTask]) S.addTask = list.length ? list[0].id : '';
     sel.value = S.addTask;
-    sel.addEventListener('change', function(){ S.addTask = sel.value; });
+    sel.addEventListener('change', function(){ S.addTask = sel.value; render(); });
     if (list.length) kids.push(el('label',{class:'sub'},['Pebble', sel]));
+    var chosen = list.filter(function(p){ return p.id === S.addTask; })[0];
+    if (chosen && chosen.doneWhen) kids.push(doneWhenBox(chosen.doneWhen));
     else kids.push(el('div',{class:'sub',text:'There are no open pebbles. Add them on Stones & Issues.'}));
     kids.push(el('label',{class:'sub'},['Notes: what did you work on? (optional)', noteInput('e.g. Drafted the first 10 processes')]));
   }
