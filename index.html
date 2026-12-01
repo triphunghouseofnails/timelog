@@ -38,6 +38,11 @@ main{flex:1;padding:14px 16px 96px;display:flex;flex-direction:column;gap:12px}
 .daycard{width:100%;text-align:left;color:#3a2a24;cursor:pointer}
 .daycard .chev{color:#7C3A2D;font-size:14px;margin-left:8px}
 input[type=date]{font-size:16px}
+.fbbtn{position:fixed;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:5;min-height:40px;padding:0 16px;border-radius:999px;border:1.5px solid #7C3A2D;background:#fff;color:#7C3A2D;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(58,42,36,.15)}
+.fbwrap{position:fixed;inset:0;z-index:6;background:rgba(58,42,36,.35);display:flex;align-items:flex-end;justify-content:center}
+.fbcard{background:#fff;width:100%;max-width:560px;border-radius:12px 12px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+textarea.text{display:block;width:100%;min-height:110px;padding:10px;border:1px solid #E4DBD4;border-radius:4px;font:inherit;font-size:16px;color:#3a2a24;resize:vertical}
+.pie{width:200px;height:200px;border-radius:50%;margin:4px auto}
 .sub{font-size:12px;color:#8a766c}
 .bar{height:6px;background:#F1E8E1;border-radius:3px;overflow:hidden}
 .bar i{display:block;height:6px;background:#7C3A2D}
@@ -105,7 +110,7 @@ function api(fn, args){
 var AUTH = {who: BOOT.who, key: BOOT.key};
 var COL = ['#7C3A2D','#C3623F','#B08A2E','#4F7A5A','#5B6F8E','#9A6B8F','#8a766c','#3a2a24','#D49A6A','#6E8B74'];
 var S = {tab:'timer', data:null, toast:null, bau:false, cat:'', note:'', addTask:'', addKind:'bau', addMins:'', addDay:'today',
-  open:'', busy:false, rWho:'all', rPer:'4w', rBy:'type', report:null, skew:0, runNote:'', openDay:'', cancelAsk:0};
+  open:'', busy:false, rWho:'all', rPer:'4w', rBy:'type', report:null, skew:0, runNote:'', openDay:'', cancelAsk:0, fb:null, rView:'daily'};
 
 function el(tag, attrs, kids){
   var e = document.createElement(tag);
@@ -192,7 +197,7 @@ function localStart(task, label, note){
 }
 
 function render(){
-  var a = document.activeElement, fid = a && a.id && a.tagName === 'INPUT' ? a.id : null, sel = null;
+  var a = document.activeElement, fid = a && a.id && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') ? a.id : null, sel = null;
   if (fid) { try { sel = [a.selectionStart, a.selectionEnd]; } catch (e) {} }
   draw();
   if (fid) { var b = document.getElementById(fid); if (b) { b.focus(); try { if (sel) b.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
@@ -215,6 +220,35 @@ function draw(){
     tabs.appendChild(el('button', {class:S.tab===t[0]?'on':'', text:t[1], onclick:function(){
       S.tab=t[0]; S.toast=null; render(); if (t[0]==='report') loadReport(); }}));
   });
+  drawFeedback();
+}
+
+/* Feedback button, bottom right: a bug report or an idea goes to the App feedback tab in the sheet. */
+function drawFeedback(){
+  var old = document.getElementById('fb'); if (old) old.remove();
+  var box = el('div',{id:'fb'});
+  if (!S.fb) box.appendChild(el('button',{class:'fbbtn',text:'Feedback',onclick:function(){ S.fb = {type:'Bug', msg:''}; render(); }}));
+  else {
+    var ta = el('textarea',{id:'fbMsg', class:'text', maxlength:'2000',
+      placeholder: S.fb.type==='Bug' ? 'What went wrong? What did you tap, and what did you expect?' : 'What would make this app better for you?'});
+    ta.value = S.fb.msg;
+    ta.addEventListener('input', function(){ S.fb.msg = ta.value; var b = document.getElementById('fbSend'); if (b) b.disabled = !ta.value.trim(); });
+    box.appendChild(el('div',{class:'fbwrap',onclick:function(ev){ if (ev.target === ev.currentTarget) { S.fb = null; render(); } }},[
+      el('div',{class:'fbcard',role:'dialog','aria-label':'Send feedback'},[
+        el('div',{style:"font:500 20px 'Playfair Display',Georgia,serif;color:#7C3A2D",text:'Send feedback'}),
+        el('div',{class:'chips'},[['Bug','Report a bug'],['Idea','Suggest a feature']].map(function(x){
+          return el('button',{class:'pill'+(S.fb.type===x[0]?' on':''),text:x[1],onclick:function(){ S.fb.type = x[0]; render(); }}); })),
+        ta,
+        el('div',{class:'sub',text:'It is saved on the App feedback tab of the sheet, with your name and this screen.'}),
+        el('button',{id:'fbSend',class:'big',text:'Send',disabled:!S.fb.msg.trim(),onclick:function(){
+          var f = S.fb; S.fb = null; S.toast = {msg:'Thanks. Your ' + (f.type==='Bug' ? 'bug report' : 'idea') + ' was sent.'}; render();
+          call('tlFeedback',[f.type, f.msg.trim(), S.tab]); }}),
+        el('button',{class:'link',text:'Cancel',onclick:function(){ S.fb = null; render(); }})
+      ])
+    ]));
+  }
+  document.body.appendChild(box);
+  if (S.fb) { var t = document.getElementById('fbMsg'); if (t && document.activeElement !== t && !S.fb.focused) { S.fb.focused = true; t.focus(); } }
 }
 
 function taskButton(p, compact){
@@ -428,13 +462,21 @@ function viewReport(main){
   main.appendChild(opt(people,'rWho'));
   main.appendChild(opt([['1w','This week'],['4w','Last 4 weeks'],['13w','Last 13 weeks']],'rPer'));
   main.appendChild(opt([['type','Pebbles and BAU'],['rock','By rock'],['stone','By stone'],['bau','BAU types']],'rBy'));
+  main.appendChild(el('div',{class:'chips'},[['daily','Daily breakdown'],['pie','Pie chart']].map(function(x){
+    return el('button',{class:'pill'+(S.rView===x[0]?' on':''),text:x[1],onclick:function(){ S.rView = x[0]; render(); }}); })));
   if (!r) { main.appendChild(el('div',{class:'sub',text:'Getting the numbers…'})); return; }
   var all = r.totals.reduce(function(a,b){return a+b;},0);
   if (!all) { main.appendChild(el('div',{class:'card sub',text:'No time logged for this choice yet.'})); return; }
   var max = Math.max.apply(null, r.rows.map(function(w){ return w.values.reduce(function(a,b){return a+b;},0); }).concat([0.01]));
+  var perName = {'1w':'this week','4w':'the last 4 weeks','13w':'the last 13 weeks'}[S.rPer];
   var chart = el('div',{class:'card',style:'display:flex;flex-direction:column;gap:10px'},[
-    el('div',{class:'total'},[el('div',{class:'label',text:S.rPer==='1w'?'Hours per day':'Hours per week'}), el('b',{style:'font-size:24px',text:hrs(all)})])]);
-  r.rows.forEach(function(w){
+    el('div',{class:'total'},[el('div',{class:'label',text:S.rView==='pie' ? 'Share of hours, ' + perName : (S.rPer==='1w'?'Hours per day':'Hours per week')}), el('b',{style:'font-size:24px',text:hrs(all)})])]);
+  if (S.rView === 'pie') {
+    /* One slice per bucket, for the whole period chosen. */
+    var at = 0, stops = r.totals.map(function(v,i){ var a = at, b = at + v/all*360; at = b; return COL[i%COL.length] + ' ' + a + 'deg ' + b + 'deg'; });
+    chart.appendChild(el('div',{class:'pie',role:'img','aria-label':'Pie chart: ' + r.names.map(function(n,i){ return n + ' ' + Math.round(r.totals[i]/all*100) + '%'; }).join(', '),
+      style:'background:conic-gradient(' + stops.join(',') + ')'}));
+  } else r.rows.forEach(function(w){
     var t = w.values.reduce(function(a,b){return a+b;},0);
     chart.appendChild(el('div',{style:'display:flex;flex-direction:column;gap:3px'},[
       el('div',{class:'sub',style:'display:flex;justify-content:space-between'},[el('span',{text:w.label}), el('span',{text:t?hrs(t):'—'})]),
