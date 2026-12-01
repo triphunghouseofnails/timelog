@@ -392,7 +392,8 @@ function viewTimer(main, d){
   }
 }
 
-function addOk(){ var m = parseInt(S.addMins,10); return m>0 && m<=960 && (S.addKind!=='bau' ? !!S.addTask : !!S.cat); }
+var MAX_MINS = 6000;  // largest single entry: 100 hours
+function addOk(){ var m = parseInt(S.addMins,10); return m>0 && m<=MAX_MINS && (S.addKind!=='bau' ? !!S.addTask : !!S.cat); }
 function viewAdd(main, d){
   var kids = [el('div',{style:"font:500 20px 'Playfair Display',Georgia,serif;color:#7C3A2D",text:'Add time you forgot'})];
   kids.push(el('div',{style:'display:flex;gap:6px;background:#F4ECE6;border-radius:999px;padding:4px'},[['bau','BAU'],['pebble','Pebble']].map(function(x){
@@ -429,12 +430,25 @@ function viewAdd(main, d){
     else kids.push(el('div',{class:'sub',text:'There are no open pebbles. Add them on Stones & Issues.'}));
     kids.push(el('label',{class:'sub'},['Notes: what did you work on? (optional)', noteInput('e.g. Drafted the first 10 processes')]));
   }
-  var mins = el('input',{id:'addMins',class:'text',value:S.addMins,inputmode:'numeric',placeholder:'e.g. 40'});
-  mins.addEventListener('input', function(){ mins.value = mins.value.replace(/[^0-9]/g,''); S.addMins = mins.value; document.getElementById('addGo').disabled = !addOk(); });
+  /* Type the time as hours and minutes, e.g. 20 h 0 min. The two boxes add up to one total. */
+  var tot = parseInt(S.addMins,10) || 0;
+  var hBox = el('input',{id:'addH',class:'text',value:tot>=60?String(Math.floor(tot/60)):'',inputmode:'numeric',placeholder:'0','aria-label':'Hours',style:'margin:0'});
+  var mBox = el('input',{id:'addM',class:'text',value:tot%60?String(tot%60):'',inputmode:'numeric',placeholder:'0','aria-label':'Minutes',style:'margin:0'});
+  var typed = function(){
+    hBox.value = hBox.value.replace(/[^0-9]/g,''); mBox.value = mBox.value.replace(/[^0-9]/g,'');
+    var t = (parseInt(hBox.value,10)||0)*60 + (parseInt(mBox.value,10)||0);
+    S.addMins = t ? String(t) : '';
+    document.getElementById('addGo').disabled = !addOk();
+    var w = document.getElementById('addWarn'); if (w) w.textContent = t > MAX_MINS ? 'That is more than 100 hours. Split it into smaller entries.' : '';
+  };
+  hBox.addEventListener('input', typed); mBox.addEventListener('input', typed);
+  var mins = el('div',{style:'display:flex;align-items:center;gap:8px;margin-top:4px'},[
+    el('div',{style:'flex:1'},[hBox]), el('span',{class:'sub',text:'hours'}),
+    el('div',{style:'flex:1'},[mBox]), el('span',{class:'sub',text:'minutes'})]);
   kids.push(el('div',{class:'sub',text:'How long?'}));
   kids.push(el('div',{class:'chips'},[15,30,45,60,90,120].map(function(m){
     return el('button',{class:'pill'+(String(m)===S.addMins?' on':''),text:fmt(m),onclick:function(){ S.addMins=String(m); render(); }}); })));
-  kids.push(el('label',{class:'sub'},['Or type minutes', mins]));
+  kids.push(el('div',{class:'sub'},['Or type the time', mins, el('div',{id:'addWarn',style:'color:#B3261E;margin-top:4px'})]));
   var picked = S.addDay !== 'today' && S.addDay !== 'yesterday';
   kids.push(el('div',{class:'sub',text:'Which day?'}));
   kids.push(el('div',{class:'chips'},[['today','Today'],['yesterday','Yesterday'],['pick','Pick a date']].map(function(x){
@@ -490,12 +504,12 @@ function viewToday(main, d){
       if (eo && e.id!=='local') {
         var box = el('input',{id:'m_'+e.id, class:'minbox', inputmode:'numeric', value:String(e.mins), 'aria-label':'Minutes'});
         box.addEventListener('input', function(){ box.value = box.value.replace(/[^0-9]/g,''); });
-        box.addEventListener('change', function(){ var v = parseInt(box.value,10); if (v>=1 && v<=960) setMins(e, v); else box.value = String(e.mins); });
+        box.addEventListener('change', function(){ var v = parseInt(box.value,10); if (v>=1 && v<=MAX_MINS) setMins(e, v); else box.value = String(e.mins); });
         box.addEventListener('keydown', function(ev){ if (ev.key==='Enter') box.blur(); });
         card.appendChild(el('div',{class:'edit'},[
           el('button',{class:'round','aria-label':'5 minutes less',text:'−',onclick:function(){ setMins(e, Math.max(1, e.mins-5)); }}),
           box, el('span',{class:'sub',text:'min'}),
-          el('button',{class:'round','aria-label':'5 minutes more',text:'+',onclick:function(){ setMins(e, Math.min(960, e.mins+5)); }}),
+          el('button',{class:'round','aria-label':'5 minutes more',text:'+',onclick:function(){ setMins(e, Math.min(MAX_MINS, e.mins+5)); }}),
           el('button',{class:'del',text:'Delete',onclick:function(){ S.open=''; S.data.entries = S.data.entries.filter(function(x){return x!==e;}); render(); call('tlChange',[e.id,'delete']); }})
         ]));
       }
