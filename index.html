@@ -42,7 +42,17 @@ input[type=date]{font-size:16px}
 .fbwrap{position:fixed;inset:0;z-index:6;background:rgba(58,42,36,.35);display:flex;align-items:flex-end;justify-content:center}
 .fbcard{background:#fff;width:100%;max-width:560px;border-radius:12px 12px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
 textarea.text{display:block;width:100%;min-height:110px;padding:10px;border:1px solid #E4DBD4;border-radius:4px;font:inherit;font-size:16px;color:#3a2a24;resize:vertical}
-.pie{width:200px;height:200px;border-radius:50%;margin:4px auto}
+.piewrap{position:relative}
+.piewrap svg{display:block;width:100%;height:auto}
+.piewrap path{cursor:pointer;transition:opacity .15s}
+.pietip{position:absolute;pointer-events:none;background:#3a2a24;color:#fff;font-size:13px;line-height:1.35;padding:6px 10px;border-radius:6px;max-width:240px;z-index:3}
+.seclabel{font-size:15px}
+.daycard .label{font-size:14px}
+.daycard b{font-size:27px}
+.rephead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.rephead select{width:auto;margin:0;padding:8px 10px;font-size:15px;font-weight:600;color:#7C3A2D;border:1.5px solid #7C3A2D;border-radius:999px;background:#fff}
+.shot{display:flex;align-items:center;gap:10px}
+.shot img{width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #E4DBD4}
 .sub{font-size:12px;color:#8a766c}
 .bar{height:6px;background:#F1E8E1;border-radius:3px;overflow:hidden}
 .bar i{display:block;height:6px;background:#7C3A2D}
@@ -57,6 +67,7 @@ input.text,select{display:block;width:100%;margin-top:4px;padding:10px;border:1p
 input.text:focus,select:focus,button:focus-visible{outline:2px solid #C3623F;outline-offset:2px}
 .running{border:2px solid #7C3A2D;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
 .clock{font:500 44px 'Playfair Display',Georgia,serif;color:#7C3A2D}
+.clock.paused{opacity:.45}
 .toast{background:#E6F4EA;border:1px solid #A9D3B8;color:#1E5E36;border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
 .toast.err{background:#FCE1E1;border-color:#E3A3A3;color:#991A1A}
 .toast button{border:1.5px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:6px 14px;min-height:36px}
@@ -81,7 +92,7 @@ input.text:focus,select:focus,button:focus-visible{outline:2px solid #C3623F;out
 </head>
 <body>
 <div class="app">
-<div class="top"><h1>Time log</h1><small><span id="sync" style="opacity:.8;margin-right:10px"></span><span id="who"></span></small></div>
+<div class="top"><h1>Time log</h1><small><span id="sync" style="opacity:.8;margin-right:10px"></span><span id="who" style="display:inline-block;text-align:right;vertical-align:middle"></span></small></div>
 <main id="main"><p class="muted">Loading…</p></main>
 </div>
 <nav class="tabs"><div id="tabs"></div></nav>
@@ -99,7 +110,12 @@ var BOOT = (function(){
   return b;
 })();
 /* Calls the sheet's script in the background. No cookies are sent, so Google accounts do not matter. */
-function api(fn, args){
+function api(fn, args, post){
+  if (post) return fetch(API, {method:'POST', credentials:'omit', redirect:'follow',
+      body: JSON.stringify({fn: fn, who: BOOT.who, key: BOOT.key, a: args || []})})
+    .then(function(r){ if (!r.ok) throw new Error('Could not reach the sheet.'); return r.json(); })
+    .catch(function(e){ throw new Error(e && e.message && e.message !== 'Failed to fetch' ? e.message : 'No connection to the sheet.'); })
+    .then(function(j){ if (j.err) throw new Error(j.err); return j.ok; });
   var u = API + '?fn=' + encodeURIComponent(fn) + '&who=' + encodeURIComponent(BOOT.who) + '&key=' + encodeURIComponent(BOOT.key) +
     '&a=' + encodeURIComponent(JSON.stringify(args || [])) + '&t=' + Date.now();
   return fetch(u, {credentials: 'omit', redirect: 'follow'})
@@ -110,7 +126,7 @@ function api(fn, args){
 var AUTH = {who: BOOT.who, key: BOOT.key};
 var COL = ['#7C3A2D','#C3623F','#B08A2E','#4F7A5A','#5B6F8E','#9A6B8F','#8a766c','#3a2a24','#D49A6A','#6E8B74'];
 var S = {tab:'timer', data:null, toast:null, bau:false, cat:'', note:'', addTask:'', addKind:'bau', addMins:'', addDay:'today',
-  open:'', busy:false, rWho:'all', rPer:'4w', rBy:'type', report:null, skew:0, runNote:'', openDay:'', cancelAsk:0, fb:null, rView:'daily'};
+  open:'', busy:false, rWho:'all', rPer:'tw', rBy:'type', report:null, skew:0, runNote:'', openDay:'', cancelAsk:0, fb:null, rView:'daily', tip:null};
 
 function el(tag, attrs, kids){
   var e = document.createElement(tag);
@@ -132,6 +148,11 @@ function addDays(key, n){ var d = new Date(key + 'T12:00:00Z'); d.setUTCDate(d.g
 function niceDay(key){ var d = new Date(key + 'T12:00:00Z');
   return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' +
     ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]; }
+/* Long date for the top bar, e.g. Tuesday 1st December 26. */
+function longDay(key){ var d = new Date(key + 'T12:00:00Z'), n = d.getUTCDate();
+  var th = (n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({1:'st',2:'nd',3:'rd'})[n % 10] || 'th';
+  return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getUTCDay()] + ' ' + n + th + ' ' +
+    ['January','February','March','April','May','June','July','August','September','October','November','December'][d.getUTCMonth()] + ' ' + String(d.getUTCFullYear()).slice(2); }
 function todayKey(){ return (S.data && S.data.todayKey) || new Date().toISOString().slice(0,10); }
 /* Entries say 'today', 'yesterday' or a date; this turns each into a date. */
 function keyOf(day){ return day === 'today' ? todayKey() : day === 'yesterday' ? addDays(todayKey(), -1) : day; }
@@ -144,15 +165,15 @@ var CACHE_KEY = 'timelog_' + BOOT.who;
 var pending = 0, queue = [];
 /* One save at a time, in the order you tapped. The server's answer only replaces the screen once
    nothing else is waiting, so a later tap is never undone by an earlier answer. */
-function call(fn, args, after){
-  queue.push([fn, args || [], after]); pending++; syncDot();
+function call(fn, args, after, post){
+  queue.push([fn, args || [], after, post]); pending++; syncDot();
   if (queue.length === 1) next();
 }
 function next(){
   if (!queue.length) return;
   var job = queue[0];
   var done = function(){ queue.shift(); pending--; syncDot(); next(); };
-  api(job[0], job[1]).then(function(res){
+  api(job[0], job[1], job[3]).then(function(res){
     done();
     if (!queue.length) {
       if (res && res.state) { setData(res.state); } else if (res && res.who) { setData(res); }
@@ -180,10 +201,12 @@ function setData(d){
 function load(){ call('tlState', []); }
 function nameOf(id){ var p = (S.data.pebbles.concat(S.data.all)).filter(function(x){return x.id===id;})[0]; return p ? p.name : id; }
 function today(){ return S.data.entries; }
+/* Working time on the running timer, in ms: start to now less any paused time. */
+function elapsed(r){ var now = Date.now() - S.skew, until = r.pausedAt || now; return Math.max(0, until - r.start - (r.pausedMs || 0)); }
 /* Instant local changes, before the server answers. */
 function localStop(){
   var r = S.data.running; if (!r) return;
-  var mins = Math.max(1, Math.round((Date.now() - S.skew - r.start)/60000));
+  var mins = Math.max(1, Math.round(elapsed(r)/60000));
   S.data.entries.unshift({id:'local', day:'today', label:r.label, sub:'Saving…', mins:mins, bau:r.task==='BAU'});
   S.data.pebbles.forEach(function(p){ if (p.id===r.task) p.logged += mins; });
   S.data.running = null;
@@ -192,7 +215,7 @@ function localStop(){
 function localStart(task, label, note){
   localStop();
   S.runNote = note || '';
-  S.data.running = {task:task, label:label, note:S.runNote, start:Date.now(), now:Date.now()};
+  S.data.running = {task:task, label:label, note:S.runNote, start:Date.now(), pausedMs:0, pausedAt:null, now:Date.now()};
   S.skew = 0;
 }
 
@@ -205,7 +228,9 @@ function render(){
 function draw(){
   var d = S.data, main = document.getElementById('main');
   if (!d) { if (S.toast) { main.textContent = S.toast.msg; } return; }
-  document.getElementById('who').textContent = d.who + ', ' + d.week.toLowerCase();
+  var w = document.getElementById('who'); w.textContent = '';
+  w.appendChild(el('div',{text: d.who + ', ' + d.week.toLowerCase()}));
+  w.appendChild(el('div',{style:'font-size:12px;opacity:.85', text: longDay(todayKey())}));
   main.innerHTML = '';
   if (S.toast) {
     main.appendChild(el('div', {class:'toast'+(S.toast.err?' err':'')}, [
@@ -223,6 +248,32 @@ function draw(){
   drawFeedback();
 }
 
+/* Screenshot for feedback: picked from files or pasted. Made smaller on the device (longest side
+   1600 pixels, JPEG) so it sends quickly and fits in the sheet. */
+function readShot(file){
+  if (!file || !S.fb) return;
+  var fr = new FileReader();
+  fr.onload = function(){
+    var im = new Image();
+    im.onload = function(){
+      var k = Math.min(1, 1600 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      if (S.fb) { S.fb.img = c.toDataURL('image/jpeg', 0.8); render(); }
+    };
+    im.onerror = function(){ S.toast = {msg:'That file is not a picture we can read.', err:true}; render(); };
+    im.src = fr.result;
+  };
+  fr.readAsDataURL(file);
+}
+function shotRow(){
+  if (S.fb.img) return el('div',{class:'shot'},[el('img',{src:S.fb.img, alt:'Your screenshot'}),
+    el('button',{class:'link',text:'Remove screenshot',onclick:function(){ S.fb.img = ''; render(); }})]);
+  var inp = el('input',{type:'file', accept:'image/*', style:'display:none'});
+  inp.addEventListener('change', function(){ readShot(inp.files[0]); });
+  return el('div',{class:'shot'},[inp, el('button',{class:'ghost',text:'Attach a screenshot',onclick:function(){ inp.click(); }})]);
+}
+
 /* Feedback button, bottom right: a bug report or an idea goes to the App feedback tab in the sheet. */
 function drawFeedback(){
   var old = document.getElementById('fb'); if (old) old.remove();
@@ -232,6 +283,10 @@ function drawFeedback(){
     var ta = el('textarea',{id:'fbMsg', class:'text', maxlength:'2000',
       placeholder: S.fb.type==='Bug' ? 'What went wrong? What did you tap, and what did you expect?' : 'What would make this app better for you?'});
     ta.value = S.fb.msg;
+    ta.addEventListener('paste', function(ev){
+      var items = (ev.clipboardData && ev.clipboardData.items) || [];
+      for (var i = 0; i < items.length; i++) if (items[i].type.indexOf('image/') === 0) { ev.preventDefault(); readShot(items[i].getAsFile()); return; }
+    });
     ta.addEventListener('input', function(){ S.fb.msg = ta.value; var b = document.getElementById('fbSend'); if (b) b.disabled = !ta.value.trim(); });
     box.appendChild(el('div',{class:'fbwrap',onclick:function(ev){ if (ev.target === ev.currentTarget) { S.fb = null; render(); } }},[
       el('div',{class:'fbcard',role:'dialog','aria-label':'Send feedback'},[
@@ -239,10 +294,11 @@ function drawFeedback(){
         el('div',{class:'chips'},[['Bug','Report a bug'],['Idea','Suggest a feature']].map(function(x){
           return el('button',{class:'pill'+(S.fb.type===x[0]?' on':''),text:x[1],onclick:function(){ S.fb.type = x[0]; render(); }}); })),
         ta,
-        el('div',{class:'sub',text:'It is saved on the App feedback tab of the sheet, with your name and this screen.'}),
+        shotRow(),
+        el('div',{class:'sub',text:'It is saved on the App feedback tab of the sheet, with your name and this screen. You can also paste a screenshot into the box.'}),
         el('button',{id:'fbSend',class:'big',text:'Send',disabled:!S.fb.msg.trim(),onclick:function(){
           var f = S.fb; S.fb = null; S.toast = {msg:'Thanks. Your ' + (f.type==='Bug' ? 'bug report' : 'idea') + ' was sent.'}; render();
-          call('tlFeedback',[f.type, f.msg.trim(), S.tab]); }}),
+          call('tlFeedback',[f.type, f.msg.trim(), S.tab, f.img || ''], null, !!f.img); }}),
         el('button',{class:'link',text:'Cancel',onclick:function(){ S.fb = null; render(); }})
       ])
     ]));
@@ -269,7 +325,7 @@ function catChips(){
 }
 function noteInput(ph){
   var i = el('input',{id:'note', class:'text', value:S.note, placeholder:ph, maxlength:'120'});
-  i.addEventListener('input', function(){ S.note = i.value; var b=document.getElementById('bauGo'); if (b) b.disabled = !(S.cat && S.note.trim()); var s=document.getElementById('addGo'); if (s) s.disabled = !addOk(); var t=document.getElementById('addStart'); if (t) t.disabled = !(S.cat && S.note.trim()); });
+  i.addEventListener('input', function(){ S.note = i.value; var b=document.getElementById('bauGo'); if (b) b.disabled = !S.cat; var s=document.getElementById('addGo'); if (s) s.disabled = !addOk(); var t=document.getElementById('addStart'); if (t) t.disabled = !S.cat; });
   return i;
 }
 
@@ -288,14 +344,20 @@ function viewTimer(main, d){
   if (tick) { clearInterval(tick); tick = null; }
   if (d.running) {
     var asking = Date.now() - S.cancelAsk < 4000;
-    var clock = el('div',{class:'clock'});
-    var upd = function(){ var s = Math.max(0, Math.floor((Date.now() - S.skew - d.running.start)/1000));
+    var clock = el('div',{class:'clock'+(d.running.pausedAt?' paused':'')});
+    var paused = !!d.running.pausedAt;
+    var upd = function(){ var s = Math.floor(elapsed(d.running)/1000);
       clock.textContent = Math.floor(s/3600)+':'+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); };
     upd(); tick = setInterval(upd, 1000);
     main.appendChild(el('div',{class:'card running'},[
-      el('div',{class:'label',text:'Timer running'}), el('div',{style:'font-weight:600',text:d.running.label}), clock,
+      el('div',{class:'label',text:paused ? 'Timer paused' : 'Timer running'}), el('div',{style:'font-weight:600',text:d.running.label}), clock,
       runNoteInput(),
-      el('button',{class:'big',text:'Stop and save',onclick:function(){ var n = S.runNote; localStop(); render(); call('tlStop',[n]); }}),
+      el('div',{class:'btnrow',style:'width:100%'},[
+        el('button',{class:'ghost',style:'flex:0 0 38%',text:paused ? 'Resume' : 'Pause',onclick:function(){
+          var r = S.data.running, now = Date.now() - S.skew;
+          if (r.pausedAt) { r.pausedMs = (r.pausedMs || 0) + (now - r.pausedAt); r.pausedAt = null; render(); call('tlResume',[]); }
+          else { r.pausedAt = now; render(); call('tlPause',[]); } }}),
+        el('button',{class:'big',style:'flex:1',text:'Stop and save',onclick:function(){ var n = S.runNote; localStop(); render(); call('tlStop',[n]); }})]),
       el('button',{class:'link'+(asking?' warn':''),text:asking?'Tap again to cancel. This time will not be saved.':'Cancel timer',onclick:function(){
         if (Date.now() - S.cancelAsk < 4000) {
           S.cancelAsk = 0; S.data.running = null; S.runNote = ''; S.toast = {msg:'Timer cancelled. No time was saved.'}; render(); call('tlCancel',[]);
@@ -305,27 +367,27 @@ function viewTimer(main, d){
     ]));
   }
   if (S.bau) {
-    var go = el('button',{id:'bauGo',class:'big',text:'Start timer',disabled:!(S.cat&&S.note.trim()),onclick:function(){
-      var cat=S.cat, note=S.note.trim(), prev=S.runNote; localStart('BAU','BAU: '+cat+' ('+note+')', note); S.bau=false; S.cat=''; S.note=''; render(); call('tlStart',['BAU',cat,note,prev]); }});
+    var go = el('button',{id:'bauGo',class:'big',text:'Start timer',disabled:!S.cat,onclick:function(){
+      var cat=S.cat, note=S.note.trim(), prev=S.runNote; localStart('BAU','BAU: '+cat+(note?' ('+note+')':''), note); S.bau=false; S.cat=''; S.note=''; render(); call('tlStart',['BAU',cat,note,prev]); }});
     main.appendChild(el('div',{class:'card',style:'display:flex;flex-direction:column;gap:10px'},[
       el('div',{style:'font-weight:600',text:'BAU: what kind of work?'}), catChips(),
-      el('label',{class:'sub'},['What are you doing? (a few words)', noteInput('e.g. Fixing Saturday roster')]),
+      el('label',{class:'sub'},['What are you doing? (optional)', noteInput('e.g. Fixing Saturday roster')]),
       el('div',{style:'display:flex;gap:8px'},[el('button',{class:'ghost',text:'Cancel',onclick:function(){ S.bau=false; render(); }}), go])
     ]));
   }
   var mine = d.pebbles.filter(function(p){return p.mine;}), others = d.pebbles.filter(function(p){return !p.mine;});
-  main.appendChild(el('div',{class:'label',text:'My pebbles this sprint'}));
+  main.appendChild(el('div',{class:'label seclabel',text:'My pebbles this sprint'}));
   if (!mine.length) main.appendChild(el('div',{class:'sub',text:'No pebbles of yours in this sprint. Plan them on Stones & Issues.'}));
   mine.forEach(function(p){ main.appendChild(taskButton(p)); });
   main.appendChild(el('button',{class:'task',style:'border:1.5px dashed #B98D7B;color:#7C3A2D;font-weight:600',onclick:function(){ S.bau=true; S.cat=''; S.note=''; render(); window.scrollTo(0,0); }},
     [el('span',{},['BAU (not a pebble)  ', el('span',{class:'sub',text:'rostering, customer service, admin…'})])]));
   if (others.length) {
-    main.appendChild(el('div',{class:'label',text:'Other pebbles this sprint (if you help)'}));
+    main.appendChild(el('div',{class:'label seclabel',text:'Other pebbles this sprint (if you help)'}));
     others.forEach(function(p){ main.appendChild(taskButton({id:p.id,name:p.name+' ('+p.owner+')'}, true)); });
   }
 }
 
-function addOk(){ var m = parseInt(S.addMins,10); return m>0 && m<=960 && (S.addKind!=='bau' ? !!S.addTask : !!(S.cat && S.note.trim())); }
+function addOk(){ var m = parseInt(S.addMins,10); return m>0 && m<=960 && (S.addKind!=='bau' ? !!S.addTask : !!S.cat); }
 function viewAdd(main, d){
   var kids = [el('div',{style:"font:500 20px 'Playfair Display',Georgia,serif;color:#7C3A2D",text:'Add time you forgot'})];
   kids.push(el('div',{style:'display:flex;gap:6px;background:#F4ECE6;border-radius:999px;padding:4px'},[['bau','BAU'],['pebble','Pebble']].map(function(x){
@@ -335,7 +397,7 @@ function viewAdd(main, d){
   if (S.addKind === 'bau') {
     kids.push(el('div',{class:'sub',text:'What kind of work?'}));
     kids.push(catChips());
-    kids.push(el('label',{class:'sub'},['What did you do? (a few words)', noteInput('e.g. Fixing Saturday roster')]));
+    kids.push(el('label',{class:'sub'},['What did you do? (optional)', noteInput('e.g. Fixing Saturday roster')]));
   } else {
     var sel = el('select',{},[]), seen = {}, list = [];
     /* Every open pebble, so you can log time when helping someone. Yours come first, then other
@@ -378,8 +440,8 @@ function viewAdd(main, d){
     kids.push(el('label',{class:'sub'},['Date', dt]));
   }
   if (S.addKind === 'bau') {
-    kids.push(el('button',{id:'addStart',class:'ghost',style:'width:100%',text:'Start a timer for this BAU instead',disabled:!(S.cat&&S.note.trim()),onclick:function(){
-      var cat=S.cat, note=S.note.trim(), prev=S.runNote; localStart('BAU','BAU: '+cat+' ('+note+')', note);
+    kids.push(el('button',{id:'addStart',class:'ghost',style:'width:100%',text:'Start a timer for this BAU instead',disabled:!S.cat,onclick:function(){
+      var cat=S.cat, note=S.note.trim(), prev=S.runNote; localStart('BAU','BAU: '+cat+(note?' ('+note+')':''), note);
       S.cat=''; S.note=''; S.addMins=''; S.tab='timer'; render(); window.scrollTo(0,0); call('tlStart',['BAU',cat,note,prev]); }}));
   }
   kids.push(el('button',{id:'addGo',class:'big',text:'Save time',disabled:!addOk(),onclick:function(){
@@ -443,6 +505,7 @@ function setMins(e, v){
   minTimers[e.id] = setTimeout(function(){ call('tlChange',[e.id,'set:'+e.mins]); }, 700);
 }
 
+var PERIODS = [['tw','This week'],['lw','Last week'],['4w','Last 4 weeks'],['ts','This sprint'],['ls','Last sprint']];
 var REPORTS = {};
 try { REPORTS = JSON.parse(localStorage.getItem(CACHE_KEY + '_rep') || '{}'); } catch (e) {}
 function loadReport(){
@@ -454,13 +517,72 @@ function loadReport(){
       if (k === S.rWho + '|' + S.rPer + '|' + S.rBy) { S.report = r; render(); } },
     function(err){ pending--; syncDot(); S.toast={msg:err.message,err:true}; render(); });
 }
+/* Pie chart for the whole period. Each slice has a line out to its name and hours; hover (or tap)
+   a slice or its name to see the full name, hours and share. */
+var SVGNS = 'http://www.w3.org/2000/svg';
+function sv(tag, attrs, kids){ var e = document.createElementNS(SVGNS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]);
+  (kids||[]).forEach(function(c){ e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); }); return e; }
+function pieChart(r, all){
+  var W = 520, R = 82, cx = W/2, gap = 17, n = r.names.length;
+  var cut = function(t, m){ return t.length > m ? t.slice(0, m - 1) + '…' : t; };
+  var a0 = 0, sl = r.totals.map(function(v, i){
+    var a1 = a0 + v/all*2*Math.PI, mid = (a0 + a1)/2, o = {i:i, a0:a0, a1:a1, mid:mid, right: Math.sin(mid) >= 0}; a0 = a1; return o; });
+  /* Place the names down each side, at least one line apart, as close as possible to their slice. */
+  var place = function(list){
+    list.sort(function(a,b){ return Math.cos(b.mid) - Math.cos(a.mid); });
+    list.forEach(function(o, k){ o.y = -Math.cos(o.mid) * (R + 18); if (k && o.y < list[k-1].y + gap) o.y = list[k-1].y + gap; });
+    var over = list.length ? list[list.length-1].y - (R + 30) : 0;
+    if (over > 0) list.forEach(function(o){ o.y -= over; });
+    for (var k = list.length - 2; k >= 0; k--) if (list[k].y > list[k+1].y - gap) list[k].y = list[k+1].y - gap;
+  };
+  var L = sl.filter(function(o){ return !o.right; }), Rt = sl.filter(function(o){ return o.right; });
+  place(L); place(Rt);
+  var ys = sl.map(function(o){ return o.y; }).concat([-R - 10, R + 10]);
+  var top = Math.min.apply(null, ys) - 14, bot = Math.max.apply(null, ys) + 14, cy = -top, H = bot - top;
+  var svg = sv('svg', {viewBox:'0 0 ' + W + ' ' + H, role:'img', 'aria-label':'Pie chart: ' + r.names.map(function(nm,i){ return nm + ' ' + hrs(r.totals[i]); }).join(', ')});
+  var wrap = el('div',{class:'piewrap'}), tip = el('div',{class:'pietip', style:'display:none'});
+  var focus = function(i, ev){
+    [].forEach.call(svg.querySelectorAll('[data-i]'), function(p){ p.style.opacity = (i === null || +p.getAttribute('data-i') === i) ? 1 : .35; });
+    if (i === null) { tip.style.display = 'none'; return; }
+    tip.textContent = ''; tip.appendChild(el('b',{text:r.names[i]})); tip.appendChild(el('div',{text: hrs(r.totals[i]) + ', ' + Math.round(r.totals[i]/all*100) + '% of the time'}));
+    tip.style.display = 'block';
+    var b = wrap.getBoundingClientRect(), x = (ev && ev.clientX ? ev.clientX - b.left : b.width/2) + 12, y = (ev && ev.clientY ? ev.clientY - b.top : 20) + 12;
+    tip.style.left = Math.max(0, Math.min(x, b.width - 250)) + 'px'; tip.style.top = y + 'px';
+  };
+  sl.forEach(function(o){
+    var i = o.i, col = COL[i % COL.length];
+    var pt = function(a, rad){ return [cx + rad*Math.sin(a), cy - rad*Math.cos(a)]; };
+    var p0 = pt(o.a0, R), p1 = pt(o.a1, R), big = o.a1 - o.a0 > Math.PI ? 1 : 0;
+    var d = (o.a1 - o.a0 >= 2*Math.PI - 1e-6) ? 'M' + (cx-R) + ' ' + cy + 'a' + R + ' ' + R + ' 0 1 0 ' + 2*R + ' 0a' + R + ' ' + R + ' 0 1 0 ' + (-2*R) + ' 0'
+      : 'M' + cx + ' ' + cy + 'L' + p0[0] + ' ' + p0[1] + 'A' + R + ' ' + R + ' 0 ' + big + ' 1 ' + p1[0] + ' ' + p1[1] + 'Z';
+    var slice = sv('path', {d:d, fill:col, stroke:'#fff', 'stroke-width':1.5, 'data-i':i});
+    var e1 = pt(o.mid, R - 6), e2 = pt(o.mid, R + 10), side = o.right ? 1 : -1, xEnd = cx + side*(R + 34), yy = cy + o.y;
+    var line = sv('polyline', {points: e1.join(',') + ' ' + e2.join(',') + ' ' + (cx + side*(R + 22)) + ',' + yy + ' ' + xEnd + ',' + yy,
+      fill:'none', stroke:'#8a766c', 'stroke-width':1, 'data-i':i});
+    var label = sv('text', {x: xEnd + side*4, y: yy + 4, 'text-anchor': o.right ? 'start' : 'end', 'font-size':12, fill:'#3a2a24', 'data-i':i, style:'cursor:pointer'},
+      [cut(r.names[i], 26) + ', ' + hrs(r.totals[i])]);
+    [slice, label].forEach(function(t){
+      t.addEventListener('mousemove', function(ev){ focus(i, ev); });
+      t.addEventListener('mouseleave', function(){ focus(null); });
+      t.addEventListener('click', function(ev){ ev.stopPropagation(); focus(i, ev); });
+    });
+    svg.appendChild(slice); svg.appendChild(line); svg.appendChild(label);
+  });
+  wrap.addEventListener('click', function(){ focus(null); });
+  wrap.appendChild(svg); wrap.appendChild(tip);
+  return wrap;
+}
+
 function viewReport(main){
   var opt = function(list, key){ return el('div',{class:'chips'}, list.map(function(x){
     return el('button',{class:'pill'+(S[key]===x[0]?' on':''),text:x[1],onclick:function(){ S[key]=x[0]; loadReport(); }}); })); };
   var r = S.report;
+  var per = el('select',{'aria-label':'Time period'}, PERIODS.map(function(x){ return el('option',{value:x[0], text:x[1]}); }));
+  per.value = S.rPer;
+  per.addEventListener('change', function(){ S.rPer = per.value; loadReport(); });
+  main.appendChild(el('div',{class:'rephead'},[el('div',{style:"font:500 20px 'Playfair Display',Georgia,serif;color:#7C3A2D",text:'Report'}), per]));
   var people = [['all','Both of us']].concat(((r&&r.people)||[]).map(function(n){return [n,n];}));
   main.appendChild(opt(people,'rWho'));
-  main.appendChild(opt([['1w','This week'],['4w','Last 4 weeks'],['13w','Last 13 weeks']],'rPer'));
   main.appendChild(opt([['type','Pebbles and BAU'],['rock','By rock'],['stone','By stone'],['bau','BAU types']],'rBy'));
   main.appendChild(el('div',{class:'chips'},[['daily','Daily breakdown'],['pie','Pie chart']].map(function(x){
     return el('button',{class:'pill'+(S.rView===x[0]?' on':''),text:x[1],onclick:function(){ S.rView = x[0]; render(); }}); })));
@@ -468,22 +590,19 @@ function viewReport(main){
   var all = r.totals.reduce(function(a,b){return a+b;},0);
   if (!all) { main.appendChild(el('div',{class:'card sub',text:'No time logged for this choice yet.'})); return; }
   var max = Math.max.apply(null, r.rows.map(function(w){ return w.values.reduce(function(a,b){return a+b;},0); }).concat([0.01]));
-  var perName = {'1w':'this week','4w':'the last 4 weeks','13w':'the last 13 weeks'}[S.rPer];
+  var perName = ({tw:'this week',lw:'last week','4w':'the last 4 weeks',ts:'this sprint',ls:'last sprint'})[S.rPer] || '';
+  var daily = ['tw','lw','ts','ls'].indexOf(S.rPer) >= 0;
   var chart = el('div',{class:'card',style:'display:flex;flex-direction:column;gap:10px'},[
-    el('div',{class:'total'},[el('div',{class:'label',text:S.rView==='pie' ? 'Share of hours, ' + perName : (S.rPer==='1w'?'Hours per day':'Hours per week')}), el('b',{style:'font-size:24px',text:hrs(all)})])]);
-  if (S.rView === 'pie') {
-    /* One slice per bucket, for the whole period chosen. */
-    var at = 0, stops = r.totals.map(function(v,i){ var a = at, b = at + v/all*360; at = b; return COL[i%COL.length] + ' ' + a + 'deg ' + b + 'deg'; });
-    chart.appendChild(el('div',{class:'pie',role:'img','aria-label':'Pie chart: ' + r.names.map(function(n,i){ return n + ' ' + Math.round(r.totals[i]/all*100) + '%'; }).join(', '),
-      style:'background:conic-gradient(' + stops.join(',') + ')'}));
-  } else r.rows.forEach(function(w){
+    el('div',{class:'total'},[el('div',{class:'label',text:S.rView==='pie' ? 'Share of hours, ' + perName : (daily ? 'Hours per day, ' + perName : 'Hours per week, ' + perName)}), el('b',{style:'font-size:24px',text:hrs(all)})])]);
+  if (S.rView === 'pie') chart.appendChild(pieChart(r, all));
+  else r.rows.forEach(function(w){
     var t = w.values.reduce(function(a,b){return a+b;},0);
     chart.appendChild(el('div',{style:'display:flex;flex-direction:column;gap:3px'},[
       el('div',{class:'sub',style:'display:flex;justify-content:space-between'},[el('span',{text:w.label}), el('span',{text:t?hrs(t):'—'})]),
       el('div',{class:'stack'}, w.values.map(function(v,i){ return el('div',{title:r.names[i]+': '+hrs(v),style:'height:16px;width:'+(v/max*100)+'%;background:'+COL[i%COL.length]}); }))
     ]));
   });
-  chart.appendChild(el('div',{class:'legend'}, r.names.map(function(n,i){ return el('span',{style:'display:flex;align-items:center;gap:5px'},[el('span',{class:'dot',style:'background:'+COL[i%COL.length]}), n]); })));
+  if (S.rView !== 'pie') chart.appendChild(el('div',{class:'legend'}, r.names.map(function(n,i){ return el('span',{style:'display:flex;align-items:center;gap:5px'},[el('span',{class:'dot',style:'background:'+COL[i%COL.length]}), n]); })));
   main.appendChild(chart);
   main.appendChild(el('div',{class:'card',style:'padding:6px 14px'}, r.names.map(function(n,i){
     return el('div',{class:'line'},[el('span',{style:'display:flex;align-items:center;gap:8px'},[el('span',{class:'dot',style:'background:'+COL[i%COL.length]}), n]),
