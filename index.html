@@ -47,6 +47,7 @@ textarea.text{display:block;width:100%;min-height:110px;padding:10px;border:1px 
 .piewrap path{cursor:pointer;transition:opacity .15s}
 .pietip{position:absolute;pointer-events:none;background:#3a2a24;color:#fff;font-size:13px;line-height:1.35;padding:6px 10px;border-radius:6px;max-width:240px;z-index:3}
 .seclabel{font-size:15px}
+.form > .sub, .form > label.sub{font-size:14.4px}
 .donewhen{font-size:12.5px;line-height:1.45;color:#5c4a42;background:#FAF2EB;border-radius:6px;padding:7px 9px;white-space:pre-line;text-align:left}
 .donewhen b{display:block;font-size:11px;color:#8a766c;font-variant:small-caps;letter-spacing:.04em;font-weight:600}
 .daycard .label{font-size:14px}
@@ -374,7 +375,7 @@ function viewTimer(main, d){
   if (S.bau) {
     var go = el('button',{id:'bauGo',class:'big',text:'Start timer',disabled:!S.cat,onclick:function(){
       var cat=S.cat, note=S.note.trim(), prev=S.runNote; localStart('BAU','BAU: '+cat+(note?' ('+note+')':''), note); S.bau=false; S.cat=''; S.note=''; render(); call('tlStart',['BAU',cat,note,prev]); }});
-    main.appendChild(el('div',{class:'card',style:'display:flex;flex-direction:column;gap:10px'},[
+    main.appendChild(el('div',{class:'card form',style:'display:flex;flex-direction:column;gap:10px'},[
       el('div',{style:'font-weight:600',text:'BAU: what kind of work?'}), catChips(),
       el('label',{class:'sub'},['What are you doing? (optional)', noteInput('e.g. Fixing Saturday roster')]),
       el('div',{style:'display:flex;gap:8px'},[el('button',{class:'ghost',text:'Cancel',onclick:function(){ S.bau=false; render(); }}), go])
@@ -473,7 +474,7 @@ function viewAdd(main, d){
     S.toast = {msg:'Saved ' + fmt(m) + ' to ' + label + (day==='today' ? '' : ', ' + niceDay(keyOf(day))), local:true};
     S.addMins=''; S.cat=''; S.note=''; render();
     call('tlAdd',[task, m, day, cat, note]); }}));
-  main.appendChild(el('div',{class:'card',style:'display:flex;flex-direction:column;gap:12px'}, kids));
+  main.appendChild(el('div',{class:'card form',style:'display:flex;flex-direction:column;gap:12px'}, kids));
 }
 
 /* Daily report: one card per day (today, yesterday and any earlier day in the last two weeks with
