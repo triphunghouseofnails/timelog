@@ -71,6 +71,9 @@ input.text:focus,select:focus,button:focus-visible{outline:2px solid #C3623F;out
 .running{border:2px solid #7C3A2D;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
 .clock{font:500 44px 'Playfair Display',Georgia,serif;color:#7C3A2D}
 .clock.paused{opacity:.45}
+.running.waiting{border:1.5px solid #D9CCC4;gap:8px}
+.running.waiting .clock{font-size:30px}
+.timercount{font-size:13px;color:#8a7a72;text-align:center}
 .toast{background:#E6F4EA;border:1px solid #A9D3B8;color:#1E5E36;border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
 .toast.err{background:#FCE1E1;border-color:#E3A3A3;color:#991A1A}
 .toast button{border:1.5px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:6px 14px;min-height:36px}
@@ -129,7 +132,7 @@ function api(fn, args, post){
 var AUTH = {who: BOOT.who, key: BOOT.key};
 var COL = ['#7C3A2D','#C3623F','#B08A2E','#4F7A5A','#5B6F8E','#9A6B8F','#8a766c','#3a2a24','#D49A6A','#6E8B74'];
 var S = {tab:'timer', data:null, toast:null, bau:false, cat:'', note:'', addTask:'', addKind:'bau', addMins:'', addDay:'today',
-  open:'', busy:false, rWho:BOOT.who || 'all', rPer:'tw', rBy:'stone', report:null, skew:0, runNote:'', openDay:'', cancelAsk:0, fb:null, rView:'pie', tip:null};
+  open:'', busy:false, rWho:BOOT.who || 'all', rPer:'tw', rBy:'stone', report:null, skew:0, notes:{}, openDay:'', cancelAsk:null, fb:null, rView:'pie', tip:null};
 
 function el(tag, attrs, kids){
   var e = document.createElement(tag);
@@ -195,31 +198,51 @@ function next(){
 function syncDot(){ var d = document.getElementById('sync'); if (d) d.textContent = pending ? 'Saving…' : ''; }
 function setData(d){
   S.data = d;
-  S.skew = d.running ? Date.now() - d.running.now : 0;
-  var a = document.activeElement;
-  if (!(a && a.id === 'runNote')) S.runNote = d.running ? (d.running.note || '') : '';
+  d.timers = d.timers || []; d.maxTimers = d.maxTimers || 5;
+  S.skew = d.now ? Date.now() - d.now : 0;
+  var a = document.activeElement, typing = a && a.id && a.id.indexOf('note_') === 0 ? a.id.slice(5) : '';
+  d.timers.forEach(function(t){ if (t.id !== typing) S.notes[t.id] = t.note || ''; });
   if (!S.addTask) { var mine = d.pebbles.filter(function(p){return p.mine;}); S.addTask = (mine[0]||d.pebbles[0]||{id:'BAU'}).id; }
   try { localStorage.setItem(CACHE_KEY, JSON.stringify({at: Date.now(), d: d})); } catch (e) {}
 }
 function load(){ call('tlState', []); }
 function nameOf(id){ var p = (S.data.pebbles.concat(S.data.all)).filter(function(x){return x.id===id;})[0]; return p ? p.name : id; }
 function today(){ return S.data.entries; }
-/* Working time on the running timer, in ms: start to now less any paused time. */
-function elapsed(r){ var now = Date.now() - S.skew, until = r.pausedAt || now; return Math.max(0, until - r.start - (r.pausedMs || 0)); }
-/* Instant local changes, before the server answers. */
-function localStop(){
-  var r = S.data.running; if (!r) return;
-  var mins = Math.max(1, Math.round(elapsed(r)/60000));
-  S.data.entries.unshift({id:'local', day:'today', label:r.label, sub:'Saving…', mins:mins, bau:r.task==='BAU'});
-  S.data.pebbles.forEach(function(p){ if (p.id===r.task) p.logged += mins; });
-  S.data.running = null;
-  S.toast = {msg:'Saved ' + fmt(mins) + ' to ' + r.label, local:true};
+/* Timers: up to 5 open, only one running. Starting or resuming one pauses the others. */
+function nowS(){ return Date.now() - S.skew; }
+/* Working time on a timer, in ms: start to now less any paused time. */
+function elapsed(r){ var until = r.pausedAt || nowS(); return Math.max(0, until - r.start - (r.pausedMs || 0)); }
+function timerOf(task){ return task === 'BAU' ? null : S.data.timers.filter(function(t){ return t.task === task; })[0] || null; }
+var noteTimers = {};
+function flushNote(id){ if (noteTimers[id]) { clearTimeout(noteTimers[id]); delete noteTimers[id]; call('tlNote',[id, S.notes[id] || '']); } }
+function dropNote(id){ clearTimeout(noteTimers[id]); delete noteTimers[id]; delete S.notes[id]; }
+function pauseOthers(keep){ var n = nowS(); S.data.timers.forEach(function(t){ if (t !== keep && !t.pausedAt) t.pausedAt = n; }); }
+function startTimer(task, label, cat, note){
+  var d = S.data, same = timerOf(task);
+  if (same) { if (same.pausedAt) resumeTimer(same); return; }
+  if (d.timers.length >= d.maxTimers) { S.toast = {msg:'You already have ' + d.maxTimers + ' timers open. Stop or cancel one first.', err:true}; render(); window.scrollTo(0,0); return; }
+  d.timers.forEach(function(t){ flushNote(t.id); });
+  pauseOthers(null);
+  var id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+  d.timers.push({id:id, task:task, cat:cat || '', label:label, note:note || '', start:nowS(), pausedMs:0, pausedAt:null});
+  S.notes[id] = note || '';
+  render(); call('tlStart',[task, cat || '', note || '', id]);
 }
-function localStart(task, label, note){
-  localStop();
-  S.runNote = note || '';
-  S.data.running = {task:task, label:label, note:S.runNote, start:Date.now(), pausedMs:0, pausedAt:null, now:Date.now()};
-  S.skew = 0;
+function resumeTimer(t){ pauseOthers(t); t.pausedMs = (t.pausedMs || 0) + (nowS() - t.pausedAt); t.pausedAt = null; render(); call('tlResume',[t.id]); }
+function pauseTimer(t){ t.pausedAt = nowS(); render(); call('tlPause',[t.id]); }
+function stopTimer(t){
+  var n = S.notes[t.id] || '', mins = Math.max(1, Math.round(elapsed(t)/60000));
+  dropNote(t.id);
+  S.data.entries.unshift({id:'local', day:'today', label:t.label, sub:'Saving…', mins:mins, bau:t.task==='BAU'});
+  S.data.pebbles.forEach(function(p){ if (p.id===t.task) p.logged += mins; });
+  S.data.timers = S.data.timers.filter(function(x){ return x !== t; });
+  S.toast = {msg:'Saved ' + fmt(mins) + ' to ' + t.label, local:true};
+  render(); call('tlStop',[t.id, n]);
+}
+function cancelTimer(t){
+  dropNote(t.id); S.cancelAsk = null;
+  S.data.timers = S.data.timers.filter(function(x){ return x !== t; });
+  S.toast = {msg:'Timer cancelled. No time was saved.'}; render(); call('tlCancel',[t.id]);
 }
 
 function render(){
@@ -313,15 +336,15 @@ function drawFeedback(){
 /* The pebble's "Done when" from Stones & Issues: what has to be true for it to count as done. */
 function doneWhenBox(t){ return el('div',{class:'donewhen'},[el('b',{text:'Done when'}), t]); }
 function taskButton(p, compact){
-  var d = S.data, on = d.running && d.running.task === p.id;
-  var kids = [el('div',{class:'row'},[el('span',{class:'name',text:p.name}), el('span',{class:'act',text:on?'Running':'Start'})])];
+  var t = timerOf(p.id), on = !!(t && !t.pausedAt);
+  var kids = [el('div',{class:'row'},[el('span',{class:'name',text:p.name}), el('span',{class:'act',text:on?'Running':t?'Paused: resume':'Start'})])];
   if (p.doneWhen) kids.push(doneWhenBox(p.doneWhen));
   if (!compact) {
     var pct = p.est ? Math.min(100, Math.round(p.logged/p.est*100)) : 0;
     kids.push(el('div',{class:'meta'},[el('span',{text:p.id}), el('b',{text:fmt(p.logged) + ' logged of ' + (p.est ? fmt(p.est) : 'no estimate')})]));
     kids.push(el('div',{class:'bar'},[el('i',{class:p.logged>p.est&&p.est?'over':'', style:'width:'+pct+'%'})]));
   }
-  return el('button', {class:'task'+(on?' on':''), onclick:function(){ if(on) return; var prev = S.runNote; localStart(p.id, p.name, ''); render(); call('tlStart',[p.id,'','',prev]); }}, kids);
+  return el('button', {class:'task'+(on?' on':''), onclick:function(){ if(on) return; startTimer(p.id, p.name, '', ''); }}, kids);
 }
 
 function catChips(){
@@ -335,46 +358,50 @@ function noteInput(ph){
   return i;
 }
 
-var tick = null, noteTimer = null;
-/* Notes on the running timer: what exactly is being worked on. Saved a moment after typing stops. */
-function runNoteInput(){
-  var i = el('input',{id:'runNote', class:'text', value:S.runNote, maxlength:'200', style:'text-align:left',
+var tick = null;
+/* Notes on a timer: what exactly is being worked on. Saved a moment after typing stops. */
+function timerNoteInput(t){
+  var i = el('input',{id:'note_'+t.id, class:'text', value:S.notes[t.id] || '', maxlength:'200', style:'text-align:left',
     placeholder:'Notes: what are you working on? (optional)'});
   i.addEventListener('input', function(){
-    S.runNote = i.value; if (S.data.running) S.data.running.note = i.value;
-    clearTimeout(noteTimer); noteTimer = setTimeout(function(){ call('tlNote',[S.runNote]); }, 1200);
+    S.notes[t.id] = i.value; t.note = i.value;
+    clearTimeout(noteTimers[t.id]); noteTimers[t.id] = setTimeout(function(){ delete noteTimers[t.id]; call('tlNote',[t.id, i.value]); }, 1200);
   });
   return el('label',{class:'sub',style:'width:100%;text-align:left'},[i]);
 }
+function timerCard(t, clocks){
+  var paused = !!t.pausedAt, ask = S.cancelAsk && S.cancelAsk.id === t.id && Date.now() - S.cancelAsk.at < 4000;
+  var clock = el('div',{class:'clock'+(paused?' paused':'')});
+  clocks.push(function(){ var s = Math.floor(elapsed(t)/1000);
+    clock.textContent = Math.floor(s/3600)+':'+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); });
+  return el('div',{class:'card running'+(paused?' waiting':'')},[
+    el('div',{class:'label',text:paused ? 'Timer paused' : 'Timer running'}), el('div',{style:'font-weight:600',text:t.label}), clock,
+    timerNoteInput(t),
+    el('div',{class:'btnrow',style:'width:100%'},[
+      el('button',{class:'ghost',style:'flex:0 0 38%',text:paused ? 'Resume' : 'Pause',onclick:function(){ if (t.pausedAt) resumeTimer(t); else pauseTimer(t); }}),
+      el('button',{class:'big',style:'flex:1',text:'Stop and save',onclick:function(){ stopTimer(t); }})]),
+    el('button',{class:'link'+(ask?' warn':''),text:ask?'Tap again to cancel. This time will not be saved.':'Cancel timer',onclick:function(){
+      if (S.cancelAsk && S.cancelAsk.id === t.id && Date.now() - S.cancelAsk.at < 4000) { cancelTimer(t); return; }
+      var mark = S.cancelAsk = {id:t.id, at:Date.now()}; render();
+      setTimeout(function(){ if (S.cancelAsk === mark) { S.cancelAsk = null; render(); } }, 4100);
+    }})
+  ]);
+}
 function viewTimer(main, d){
   if (tick) { clearInterval(tick); tick = null; }
-  if (d.running) {
-    var asking = Date.now() - S.cancelAsk < 4000;
-    var clock = el('div',{class:'clock'+(d.running.pausedAt?' paused':'')});
-    var paused = !!d.running.pausedAt;
-    var upd = function(){ var s = Math.floor(elapsed(d.running)/1000);
-      clock.textContent = Math.floor(s/3600)+':'+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); };
+  if (d.timers.length) {
+    var clocks = [];
+    /* The running timer first, then paused ones, newest first. */
+    var list = d.timers.slice().sort(function(a, b){ return (a.pausedAt?1:0) - (b.pausedAt?1:0) || b.start - a.start; });
+    list.forEach(function(t){ main.appendChild(timerCard(t, clocks)); });
+    var upd = function(){ clocks.forEach(function(f){ f(); }); };
     upd(); tick = setInterval(upd, 1000);
-    main.appendChild(el('div',{class:'card running'},[
-      el('div',{class:'label',text:paused ? 'Timer paused' : 'Timer running'}), el('div',{style:'font-weight:600',text:d.running.label}), clock,
-      runNoteInput(),
-      el('div',{class:'btnrow',style:'width:100%'},[
-        el('button',{class:'ghost',style:'flex:0 0 38%',text:paused ? 'Resume' : 'Pause',onclick:function(){
-          var r = S.data.running, now = Date.now() - S.skew;
-          if (r.pausedAt) { r.pausedMs = (r.pausedMs || 0) + (now - r.pausedAt); r.pausedAt = null; render(); call('tlResume',[]); }
-          else { r.pausedAt = now; render(); call('tlPause',[]); } }}),
-        el('button',{class:'big',style:'flex:1',text:'Stop and save',onclick:function(){ var n = S.runNote; localStop(); render(); call('tlStop',[n]); }})]),
-      el('button',{class:'link'+(asking?' warn':''),text:asking?'Tap again to cancel. This time will not be saved.':'Cancel timer',onclick:function(){
-        if (Date.now() - S.cancelAsk < 4000) {
-          S.cancelAsk = 0; S.data.running = null; S.runNote = ''; S.toast = {msg:'Timer cancelled. No time was saved.'}; render(); call('tlCancel',[]);
-        } else { S.cancelAsk = Date.now(); render(); setTimeout(function(){ if (S.cancelAsk && Date.now() - S.cancelAsk >= 4000) { S.cancelAsk = 0; render(); } }, 4100); }
-      }}),
-      el('div',{class:'sub',text:'Tap another task below to switch. This one is saved first.'})
-    ]));
+    main.appendChild(el('div',{class:'timercount',text: d.timers.length + ' of ' + d.maxTimers + ' timers open. ' +
+      (d.timers.length < d.maxTimers ? 'Tap another task below to start one. The running timer is paused, not saved.' : 'Stop or cancel one to start another.')}));
   }
   if (S.bau) {
     var go = el('button',{id:'bauGo',class:'big',text:'Start timer',disabled:!S.cat,onclick:function(){
-      var cat=S.cat, note=S.note.trim(), prev=S.runNote; localStart('BAU','BAU: '+cat+(note?' ('+note+')':''), note); S.bau=false; S.cat=''; S.note=''; render(); call('tlStart',['BAU',cat,note,prev]); }});
+      var cat=S.cat, note=S.note.trim(); S.bau=false; S.cat=''; S.note=''; startTimer('BAU', 'BAU: '+cat+(note?' ('+note+')':''), cat, note); }});
     main.appendChild(el('div',{class:'card form',style:'display:flex;flex-direction:column;gap:10px'},[
       el('div',{style:'font-weight:600',text:'BAU: what kind of work?'}), catChips(),
       el('label',{class:'sub'},['What are you doing? (optional)', noteInput('e.g. Fixing Saturday roster')]),
@@ -463,8 +490,8 @@ function viewAdd(main, d){
   }
   if (S.addKind === 'bau') {
     kids.push(el('button',{id:'addStart',class:'ghost',style:'width:100%',text:'Start a timer for this BAU instead',disabled:!S.cat,onclick:function(){
-      var cat=S.cat, note=S.note.trim(), prev=S.runNote; localStart('BAU','BAU: '+cat+(note?' ('+note+')':''), note);
-      S.cat=''; S.note=''; S.addMins=''; S.tab='timer'; render(); window.scrollTo(0,0); call('tlStart',['BAU',cat,note,prev]); }}));
+      var cat=S.cat, note=S.note.trim();
+      S.cat=''; S.note=''; S.addMins=''; S.tab='timer'; window.scrollTo(0,0); startTimer('BAU', 'BAU: '+cat+(note?' ('+note+')':''), cat, note); }}));
   }
   kids.push(el('button',{id:'addGo',class:'big',text:'Save time',disabled:!addOk(),onclick:function(){
     var task = S.addKind==='bau' ? 'BAU' : S.addTask, m = parseInt(S.addMins,10), cat = S.cat, note = S.note.trim(), day = S.addDay;
