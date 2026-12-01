@@ -523,7 +523,7 @@ var SVGNS = 'http://www.w3.org/2000/svg';
 function sv(tag, attrs, kids){ var e = document.createElementNS(SVGNS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]);
   (kids||[]).forEach(function(c){ e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); }); return e; }
 function pieChart(r, all){
-  var W = 520, R = 82, cx = W/2, gap = 17, n = r.names.length;
+  var W = 520, R = 82, cx = W/2, gap = 21, n = r.names.length;
   var cut = function(t, m){ return t.length > m ? t.slice(0, m - 1) + '…' : t; };
   var a0 = 0, sl = r.totals.map(function(v, i){
     var a1 = a0 + v/all*2*Math.PI, mid = (a0 + a1)/2, o = {i:i, a0:a0, a1:a1, mid:mid, right: Math.sin(mid) >= 0}; a0 = a1; return o; });
@@ -559,8 +559,8 @@ function pieChart(r, all){
     var e1 = pt(o.mid, R - 6), e2 = pt(o.mid, R + 10), side = o.right ? 1 : -1, xEnd = cx + side*(R + 34), yy = cy + o.y;
     var line = sv('polyline', {points: e1.join(',') + ' ' + e2.join(',') + ' ' + (cx + side*(R + 22)) + ',' + yy + ' ' + xEnd + ',' + yy,
       fill:'none', stroke:'#8a766c', 'stroke-width':1, 'data-i':i});
-    var label = sv('text', {x: xEnd + side*4, y: yy + 4, 'text-anchor': o.right ? 'start' : 'end', 'font-size':12, fill:'#3a2a24', 'data-i':i, style:'cursor:pointer'},
-      [cut(r.names[i], 26) + ', ' + hrs(r.totals[i])]);
+    var label = sv('text', {x: xEnd + side*4, y: yy + 4, 'text-anchor': o.right ? 'start' : 'end', 'font-size':15, fill:'#3a2a24', 'data-i':i, style:'cursor:pointer'},
+      [cut(r.names[i], 20) + ', ' + hrs(r.totals[i])]);
     [slice, label].forEach(function(t){
       t.addEventListener('mousemove', function(ev){ focus(i, ev); });
       t.addEventListener('mouseleave', function(){ focus(null); });
