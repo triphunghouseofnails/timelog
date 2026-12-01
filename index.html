@@ -501,7 +501,7 @@ function viewAdd(main, d){
     el('div',{style:'flex:1'},[hBox]), el('span',{class:'sub',text:'hours'}),
     el('div',{style:'flex:1'},[mBox]), el('span',{class:'sub',text:'minutes'})]);
   kids.push(el('div',{class:'sub',text:'How long?'}));
-  kids.push(el('div',{class:'chips'},[15,30,45,60,90,120].map(function(m){
+  kids.push(el('div',{class:'chips'},[5,10,15,30,45,60,90,120].map(function(m){
     return el('button',{class:'pill'+(String(m)===S.addMins?' on':''),text:fmt(m),onclick:function(){ S.addMins=String(m); render(); }}); })));
   kids.push(el('div',{class:'sub'},['Or type the time', mins, el('div',{id:'addWarn',style:'color:#B3261E;margin-top:4px'})]));
   var picked = S.addDay !== 'today' && S.addDay !== 'yesterday';
