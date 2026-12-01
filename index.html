@@ -126,7 +126,7 @@ function api(fn, args, post){
 var AUTH = {who: BOOT.who, key: BOOT.key};
 var COL = ['#7C3A2D','#C3623F','#B08A2E','#4F7A5A','#5B6F8E','#9A6B8F','#8a766c','#3a2a24','#D49A6A','#6E8B74'];
 var S = {tab:'timer', data:null, toast:null, bau:false, cat:'', note:'', addTask:'', addKind:'bau', addMins:'', addDay:'today',
-  open:'', busy:false, rWho:'all', rPer:'tw', rBy:'type', report:null, skew:0, runNote:'', openDay:'', cancelAsk:0, fb:null, rView:'daily', tip:null};
+  open:'', busy:false, rWho:'all', rPer:'tw', rBy:'stone', report:null, skew:0, runNote:'', openDay:'', cancelAsk:0, fb:null, rView:'pie', tip:null};
 
 function el(tag, attrs, kids){
   var e = document.createElement(tag);
@@ -523,7 +523,7 @@ var SVGNS = 'http://www.w3.org/2000/svg';
 function sv(tag, attrs, kids){ var e = document.createElementNS(SVGNS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]);
   (kids||[]).forEach(function(c){ e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); }); return e; }
 function pieChart(r, all){
-  var W = 520, R = 82, cx = W/2, gap = 21, n = r.names.length;
+  var W = 660, R = 82, cx = W/2, gap = 36, n = r.names.length;
   var cut = function(t, m){ return t.length > m ? t.slice(0, m - 1) + '…' : t; };
   var a0 = 0, sl = r.totals.map(function(v, i){
     var a1 = a0 + v/all*2*Math.PI, mid = (a0 + a1)/2, o = {i:i, a0:a0, a1:a1, mid:mid, right: Math.sin(mid) >= 0}; a0 = a1; return o; });
@@ -531,14 +531,14 @@ function pieChart(r, all){
   var place = function(list){
     list.sort(function(a,b){ return Math.cos(b.mid) - Math.cos(a.mid); });
     list.forEach(function(o, k){ o.y = -Math.cos(o.mid) * (R + 18); if (k && o.y < list[k-1].y + gap) o.y = list[k-1].y + gap; });
-    var over = list.length ? list[list.length-1].y - (R + 30) : 0;
+    var over = list.length ? list[list.length-1].y - (R + 40) : 0;
     if (over > 0) list.forEach(function(o){ o.y -= over; });
     for (var k = list.length - 2; k >= 0; k--) if (list[k].y > list[k+1].y - gap) list[k].y = list[k+1].y - gap;
   };
   var L = sl.filter(function(o){ return !o.right; }), Rt = sl.filter(function(o){ return o.right; });
   place(L); place(Rt);
   var ys = sl.map(function(o){ return o.y; }).concat([-R - 10, R + 10]);
-  var top = Math.min.apply(null, ys) - 14, bot = Math.max.apply(null, ys) + 14, cy = -top, H = bot - top;
+  var top = Math.min.apply(null, ys) - 20, bot = Math.max.apply(null, ys) + 24, cy = -top, H = bot - top;
   var svg = sv('svg', {viewBox:'0 0 ' + W + ' ' + H, role:'img', 'aria-label':'Pie chart: ' + r.names.map(function(nm,i){ return nm + ' ' + hrs(r.totals[i]); }).join(', ')});
   var wrap = el('div',{class:'piewrap'}), tip = el('div',{class:'pietip', style:'display:none'});
   var focus = function(i, ev){
@@ -559,8 +559,10 @@ function pieChart(r, all){
     var e1 = pt(o.mid, R - 6), e2 = pt(o.mid, R + 10), side = o.right ? 1 : -1, xEnd = cx + side*(R + 34), yy = cy + o.y;
     var line = sv('polyline', {points: e1.join(',') + ' ' + e2.join(',') + ' ' + (cx + side*(R + 22)) + ',' + yy + ' ' + xEnd + ',' + yy,
       fill:'none', stroke:'#8a766c', 'stroke-width':1, 'data-i':i});
-    var label = sv('text', {x: xEnd + side*4, y: yy + 4, 'text-anchor': o.right ? 'start' : 'end', 'font-size':15, fill:'#3a2a24', 'data-i':i, style:'cursor:pointer'},
-      [cut(r.names[i], 20) + ', ' + hrs(r.totals[i])]);
+    var anchor = o.right ? 'start' : 'end', lx = xEnd + side*4;
+    var label = sv('text', {x: lx, y: yy - 2, 'text-anchor': anchor, 'font-size':15, fill:'#3a2a24', 'data-i':i, style:'cursor:pointer'}, [
+      sv('tspan', {x: lx}, [cut(r.names[i], 24)]),
+      sv('tspan', {x: lx, dy: 17, 'font-size':13, fill:'#8a766c'}, [hrs(r.totals[i]) + ', ' + Math.round(r.totals[i]/all*100) + '%'])]);
     [slice, label].forEach(function(t){
       t.addEventListener('mousemove', function(ev){ focus(i, ev); });
       t.addEventListener('mouseleave', function(){ focus(null); });
