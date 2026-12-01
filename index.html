@@ -29,6 +29,15 @@ main{flex:1;padding:14px 16px 96px;display:flex;flex-direction:column;gap:12px}
 .task .row{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
 .task .name{font-weight:600;line-height:1.3}
 .task .act{font-size:13px;color:#C3623F;white-space:nowrap}
+.task .meta{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#8a766c}
+.task .meta b{font-weight:600;color:#7C3A2D;white-space:nowrap}
+.minbox{width:70px;text-align:center;padding:8px;border:1px solid #E4DBD4;border-radius:4px;font-size:16px;color:#3a2a24;background:#fff}
+.btnrow{display:flex;gap:8px}
+.link{border:0;background:none;color:#8a766c;font-size:13px;text-decoration:underline;padding:6px;min-height:32px}
+.link.warn{color:#B3261E}
+.daycard{width:100%;text-align:left;color:#3a2a24;cursor:pointer}
+.daycard .chev{color:#7C3A2D;font-size:14px;margin-left:8px}
+input[type=date]{font-size:16px}
 .sub{font-size:12px;color:#8a766c}
 .bar{height:6px;background:#F1E8E1;border-radius:3px;overflow:hidden}
 .bar i{display:block;height:6px;background:#7C3A2D}
@@ -96,7 +105,7 @@ function api(fn, args){
 var AUTH = {who: BOOT.who, key: BOOT.key};
 var COL = ['#7C3A2D','#C3623F','#B08A2E','#4F7A5A','#5B6F8E','#9A6B8F','#8a766c','#3a2a24','#D49A6A','#6E8B74'];
 var S = {tab:'timer', data:null, toast:null, bau:false, cat:'', note:'', addTask:'', addKind:'bau', addMins:'', addDay:'today',
-  open:'', busy:false, rWho:'all', rPer:'4w', rBy:'type', report:null, skew:0};
+  open:'', busy:false, rWho:'all', rPer:'4w', rBy:'type', report:null, skew:0, runNote:'', openDay:'', cancelAsk:0};
 
 function el(tag, attrs, kids){
   var e = document.createElement(tag);
@@ -114,6 +123,14 @@ function el(tag, attrs, kids){
   return e;
 }
 function fmt(m){ m = Math.round(m); var h = Math.floor(m/60), r = m%60; return h ? h+'h'+(r?' '+r+'m':'') : r+'m'; }
+function addDays(key, n){ var d = new Date(key + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0,10); }
+function niceDay(key){ var d = new Date(key + 'T12:00:00Z');
+  return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' +
+    ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]; }
+function todayKey(){ return (S.data && S.data.todayKey) || new Date().toISOString().slice(0,10); }
+/* Entries say 'today', 'yesterday' or a date; this turns each into a date. */
+function keyOf(day){ return day === 'today' ? todayKey() : day === 'yesterday' ? addDays(todayKey(), -1) : day; }
+function dayWord(key){ return key === todayKey() ? 'today' : key === addDays(todayKey(), -1) ? 'yesterday' : key; }
 function hrs(x){ return (Math.round(x*10)/10) + ' hrs'; }
 
 /* Speed: the screen always draws at once from what is on this device. Saving happens in the
@@ -150,6 +167,8 @@ function syncDot(){ var d = document.getElementById('sync'); if (d) d.textConten
 function setData(d){
   S.data = d;
   S.skew = d.running ? Date.now() - d.running.now : 0;
+  var a = document.activeElement;
+  if (!(a && a.id === 'runNote')) S.runNote = d.running ? (d.running.note || '') : '';
   if (!S.addTask) { var mine = d.pebbles.filter(function(p){return p.mine;}); S.addTask = (mine[0]||d.pebbles[0]||{id:'BAU'}).id; }
   try { localStorage.setItem(CACHE_KEY, JSON.stringify({at: Date.now(), d: d})); } catch (e) {}
 }
@@ -165,13 +184,20 @@ function localStop(){
   S.data.running = null;
   S.toast = {msg:'Saved ' + fmt(mins) + ' to ' + r.label, local:true};
 }
-function localStart(task, label){
+function localStart(task, label, note){
   localStop();
-  S.data.running = {task:task, label:label, start:Date.now(), now:Date.now()};
+  S.runNote = note || '';
+  S.data.running = {task:task, label:label, note:S.runNote, start:Date.now(), now:Date.now()};
   S.skew = 0;
 }
 
 function render(){
+  var a = document.activeElement, fid = a && a.id && a.tagName === 'INPUT' ? a.id : null, sel = null;
+  if (fid) { try { sel = [a.selectionStart, a.selectionEnd]; } catch (e) {} }
+  draw();
+  if (fid) { var b = document.getElementById(fid); if (b) { b.focus(); try { if (sel) b.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
+}
+function draw(){
   var d = S.data, main = document.getElementById('main');
   if (!d) { if (S.toast) { main.textContent = S.toast.msg; } return; }
   document.getElementById('who').textContent = d.who + ', ' + d.week.toLowerCase();
@@ -185,7 +211,7 @@ function render(){
   }
   ({timer:viewTimer, add:viewAdd, today:viewToday, report:viewReport})[S.tab](main, d);
   var tabs = document.getElementById('tabs'); tabs.innerHTML = '';
-  [['timer','Timer'],['add','Add time'],['today','Today'],['report','Report']].forEach(function(t){
+  [['timer','Timer'],['add','Add time'],['today','Daily report'],['report','Report']].forEach(function(t){
     tabs.appendChild(el('button', {class:S.tab===t[0]?'on':'', text:t[1], onclick:function(){
       S.tab=t[0]; S.toast=null; render(); if (t[0]==='report') loadReport(); }}));
   });
@@ -196,10 +222,10 @@ function taskButton(p, compact){
   var kids = [el('div',{class:'row'},[el('span',{class:'name',text:p.name}), el('span',{class:'act',text:on?'Running':'Start'})])];
   if (!compact) {
     var pct = p.est ? Math.min(100, Math.round(p.logged/p.est*100)) : 0;
-    kids.push(el('div',{class:'sub',text:p.id + '   ' + fmt(p.logged) + ' logged of ' + (p.est ? fmt(p.est)+' estimated' : 'no estimate')}));
+    kids.push(el('div',{class:'meta'},[el('span',{text:p.id}), el('b',{text:fmt(p.logged) + ' logged of ' + (p.est ? fmt(p.est) : 'no estimate')})]));
     kids.push(el('div',{class:'bar'},[el('i',{class:p.logged>p.est&&p.est?'over':'', style:'width:'+pct+'%'})]));
   }
-  return el('button', {class:'task'+(on?' on':''), onclick:function(){ if(on) return; localStart(p.id, p.name); render(); call('tlStart',[p.id,'','']); }}, kids);
+  return el('button', {class:'task'+(on?' on':''), onclick:function(){ if(on) return; var prev = S.runNote; localStart(p.id, p.name, ''); render(); call('tlStart',[p.id,'','',prev]); }}, kids);
 }
 
 function catChips(){
@@ -208,28 +234,45 @@ function catChips(){
   }));
 }
 function noteInput(ph){
-  var i = el('input',{class:'text', value:S.note, placeholder:ph, maxlength:'120'});
-  i.addEventListener('input', function(){ S.note = i.value; var b=document.getElementById('bauGo'); if (b) b.disabled = !(S.cat && S.note.trim()); var s=document.getElementById('addGo'); if (s) s.disabled = !addOk(); });
+  var i = el('input',{id:'note', class:'text', value:S.note, placeholder:ph, maxlength:'120'});
+  i.addEventListener('input', function(){ S.note = i.value; var b=document.getElementById('bauGo'); if (b) b.disabled = !(S.cat && S.note.trim()); var s=document.getElementById('addGo'); if (s) s.disabled = !addOk(); var t=document.getElementById('addStart'); if (t) t.disabled = !(S.cat && S.note.trim()); });
   return i;
 }
 
-var tick = null;
+var tick = null, noteTimer = null;
+/* Notes on the running timer: what exactly is being worked on. Saved a moment after typing stops. */
+function runNoteInput(){
+  var i = el('input',{id:'runNote', class:'text', value:S.runNote, maxlength:'200', style:'text-align:left',
+    placeholder:'Notes: what are you working on? (optional)'});
+  i.addEventListener('input', function(){
+    S.runNote = i.value; if (S.data.running) S.data.running.note = i.value;
+    clearTimeout(noteTimer); noteTimer = setTimeout(function(){ call('tlNote',[S.runNote]); }, 1200);
+  });
+  return el('label',{class:'sub',style:'width:100%;text-align:left'},[i]);
+}
 function viewTimer(main, d){
   if (tick) { clearInterval(tick); tick = null; }
   if (d.running) {
+    var asking = Date.now() - S.cancelAsk < 4000;
     var clock = el('div',{class:'clock'});
     var upd = function(){ var s = Math.max(0, Math.floor((Date.now() - S.skew - d.running.start)/1000));
       clock.textContent = Math.floor(s/3600)+':'+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); };
     upd(); tick = setInterval(upd, 1000);
     main.appendChild(el('div',{class:'card running'},[
       el('div',{class:'label',text:'Timer running'}), el('div',{style:'font-weight:600',text:d.running.label}), clock,
-      el('button',{class:'big',text:'Stop and save',onclick:function(){ localStop(); render(); call('tlStop',[]); }}),
+      runNoteInput(),
+      el('button',{class:'big',text:'Stop and save',onclick:function(){ var n = S.runNote; localStop(); render(); call('tlStop',[n]); }}),
+      el('button',{class:'link'+(asking?' warn':''),text:asking?'Tap again to cancel. This time will not be saved.':'Cancel timer',onclick:function(){
+        if (Date.now() - S.cancelAsk < 4000) {
+          S.cancelAsk = 0; S.data.running = null; S.runNote = ''; S.toast = {msg:'Timer cancelled. No time was saved.'}; render(); call('tlCancel',[]);
+        } else { S.cancelAsk = Date.now(); render(); setTimeout(function(){ if (S.cancelAsk && Date.now() - S.cancelAsk >= 4000) { S.cancelAsk = 0; render(); } }, 4100); }
+      }}),
       el('div',{class:'sub',text:'Tap another task below to switch. This one is saved first.'})
     ]));
   }
   if (S.bau) {
     var go = el('button',{id:'bauGo',class:'big',text:'Start timer',disabled:!(S.cat&&S.note.trim()),onclick:function(){
-      var cat=S.cat, note=S.note.trim(); localStart('BAU','BAU: '+cat+' ('+note+')'); S.bau=false; S.cat=''; S.note=''; render(); call('tlStart',['BAU',cat,note]); }});
+      var cat=S.cat, note=S.note.trim(), prev=S.runNote; localStart('BAU','BAU: '+cat+' ('+note+')', note); S.bau=false; S.cat=''; S.note=''; render(); call('tlStart',['BAU',cat,note,prev]); }});
     main.appendChild(el('div',{class:'card',style:'display:flex;flex-direction:column;gap:10px'},[
       el('div',{style:'font-weight:600',text:'BAU: what kind of work?'}), catChips(),
       el('label',{class:'sub'},['What are you doing? (a few words)', noteInput('e.g. Fixing Saturday roster')]),
@@ -248,7 +291,7 @@ function viewTimer(main, d){
   }
 }
 
-function addOk(){ var m = parseInt(S.addMins,10); return m>0 && m<=960 && (S.addKind!=='bau' || (S.cat && S.note.trim())); }
+function addOk(){ var m = parseInt(S.addMins,10); return m>0 && m<=960 && (S.addKind!=='bau' ? !!S.addTask : !!(S.cat && S.note.trim())); }
 function viewAdd(main, d){
   var kids = [el('div',{style:"font:500 20px 'Playfair Display',Georgia,serif;color:#7C3A2D",text:'Add time you forgot'})];
   kids.push(el('div',{style:'display:flex;gap:6px;background:#F4ECE6;border-radius:999px;padding:4px'},[['bau','BAU'],['pebble','Pebble']].map(function(x){
@@ -260,57 +303,110 @@ function viewAdd(main, d){
     kids.push(catChips());
     kids.push(el('label',{class:'sub'},['What did you do? (a few words)', noteInput('e.g. Fixing Saturday roster')]));
   } else {
-    var sel = el('select',{},[]), seen = {};
-    d.pebbles.filter(function(p){return p.mine;}).concat(d.pebbles, d.all).forEach(function(p){
-      if (seen[p.id]) return; seen[p.id]=1; sel.appendChild(el('option',{value:p.id,text:p.name+'  ('+p.id+')'})); });
-    if (!seen[S.addTask]) S.addTask = sel.options.length ? sel.options[0].value : '';
+    var sel = el('select',{},[]), seen = {}, list = [];
+    /* Every open pebble, so you can log time when helping someone. Yours come first, then other
+       people's, grouped by owner. This sprint's pebbles come first inside each group. */
+    d.pebbles.concat(d.all).forEach(function(p){ if (!seen[p.id]) { seen[p.id] = 1; list.push(p); } });
+    var inSprint = {}; d.pebbles.forEach(function(p){ inSprint[p.id] = 1; });
+    var ownerOf = function(p){ return (p.owner || 'No owner').trim(); };
+    list.sort(function(a, b){
+      return (b.mine?1:0) - (a.mine?1:0) || (a.mine ? 0 : ownerOf(a).localeCompare(ownerOf(b))) || (inSprint[b.id]?1:0) - (inSprint[a.id]?1:0);
+    });
+    var groups = {}, order = [];
+    list.forEach(function(p){
+      var g = p.mine ? 'Your pebbles' : 'Owner: ' + ownerOf(p);
+      if (!groups[g]) { groups[g] = el('optgroup',{label:g}); order.push(g); }
+      groups[g].appendChild(el('option',{value:p.id,text:'(Owner: ' + ownerOf(p) + ') ' + p.name}));
+    });
+    order.forEach(function(g){ sel.appendChild(groups[g]); });
+    if (!seen[S.addTask]) S.addTask = list.length ? list[0].id : '';
     sel.value = S.addTask;
     sel.addEventListener('change', function(){ S.addTask = sel.value; });
-    kids.push(el('label',{class:'sub'},['Pebble', sel]));
+    if (list.length) kids.push(el('label',{class:'sub'},['Pebble', sel]));
+    else kids.push(el('div',{class:'sub',text:'There are no open pebbles. Add them on Stones & Issues.'}));
+    kids.push(el('label',{class:'sub'},['Notes: what did you work on? (optional)', noteInput('e.g. Drafted the first 10 processes')]));
   }
-  var mins = el('input',{class:'text',value:S.addMins,inputmode:'numeric',placeholder:'e.g. 40'});
+  var mins = el('input',{id:'addMins',class:'text',value:S.addMins,inputmode:'numeric',placeholder:'e.g. 40'});
   mins.addEventListener('input', function(){ mins.value = mins.value.replace(/[^0-9]/g,''); S.addMins = mins.value; document.getElementById('addGo').disabled = !addOk(); });
   kids.push(el('div',{class:'sub',text:'How long?'}));
   kids.push(el('div',{class:'chips'},[15,30,45,60,90,120].map(function(m){
     return el('button',{class:'pill'+(String(m)===S.addMins?' on':''),text:fmt(m),onclick:function(){ S.addMins=String(m); render(); }}); })));
   kids.push(el('label',{class:'sub'},['Or type minutes', mins]));
-  kids.push(el('div',{class:'chips'},[['today','Today'],['yesterday','Yesterday']].map(function(x){
-    return el('button',{class:'pill'+(S.addDay===x[0]?' on':''),text:x[1],onclick:function(){ S.addDay=x[0]; render(); }}); })));
+  var picked = S.addDay !== 'today' && S.addDay !== 'yesterday';
+  kids.push(el('div',{class:'sub',text:'Which day?'}));
+  kids.push(el('div',{class:'chips'},[['today','Today'],['yesterday','Yesterday'],['pick','Pick a date']].map(function(x){
+    var on = x[0]==='pick' ? picked : S.addDay===x[0];
+    return el('button',{class:'pill'+(on?' on':''),text:x[1],onclick:function(){
+      S.addDay = x[0]==='pick' ? (picked ? S.addDay : addDays(todayKey(), -2)) : x[0]; render(); }}); })));
+  if (picked) {
+    var dt = el('input',{id:'addDate', type:'date', class:'text', value:S.addDay, max:todayKey(), min:addDays(todayKey(), -90)});
+    dt.addEventListener('change', function(){ if (dt.value && dt.value <= todayKey()) { S.addDay = dayWord(dt.value) === dt.value ? dt.value : dayWord(dt.value); render(); } });
+    kids.push(el('label',{class:'sub'},['Date', dt]));
+  }
+  if (S.addKind === 'bau') {
+    kids.push(el('button',{id:'addStart',class:'ghost',style:'width:100%',text:'Start a timer for this BAU instead',disabled:!(S.cat&&S.note.trim()),onclick:function(){
+      var cat=S.cat, note=S.note.trim(), prev=S.runNote; localStart('BAU','BAU: '+cat+' ('+note+')', note);
+      S.cat=''; S.note=''; S.addMins=''; S.tab='timer'; render(); window.scrollTo(0,0); call('tlStart',['BAU',cat,note,prev]); }}));
+  }
   kids.push(el('button',{id:'addGo',class:'big',text:'Save time',disabled:!addOk(),onclick:function(){
     var task = S.addKind==='bau' ? 'BAU' : S.addTask, m = parseInt(S.addMins,10), cat = S.cat, note = S.note.trim(), day = S.addDay;
     var label = task==='BAU' ? 'BAU: '+cat : nameOf(task);
-    S.data.entries.unshift({id:'local', day:day, label:label, sub:'Saving…', mins:m, bau:task==='BAU'});
+    S.data.entries.unshift({id:'local', day:dayWord(keyOf(day)), label:label, sub:'Saving…', mins:m, bau:task==='BAU'});
     S.data.pebbles.forEach(function(p){ if (p.id===task) p.logged += m; });
-    S.toast = {msg:'Saved ' + fmt(m) + ' to ' + label, local:true};
+    S.toast = {msg:'Saved ' + fmt(m) + ' to ' + label + (day==='today' ? '' : ', ' + niceDay(keyOf(day))), local:true};
     S.addMins=''; S.cat=''; S.note=''; render();
     call('tlAdd',[task, m, day, cat, note]); }}));
   main.appendChild(el('div',{class:'card',style:'display:flex;flex-direction:column;gap:12px'}, kids));
 }
 
+/* Daily report: one card per day (today, yesterday and any earlier day in the last two weeks with
+   time logged). Tap a card to see that day's tasks. */
 function viewToday(main, d){
-  ['today','yesterday'].forEach(function(day){
-    var list = d.entries.filter(function(e){return e.day===day;});
-    if (day==='yesterday' && !list.length) return;
+  var t = todayKey(), keys = [t, addDays(t, -1)];
+  d.entries.forEach(function(e){ var k = keyOf(e.day); if (keys.indexOf(k) < 0) keys.push(k); });
+  keys.sort().reverse();
+  keys.forEach(function(k){
+    var list = d.entries.filter(function(e){ return keyOf(e.day) === k; });
     var tot = list.reduce(function(a,e){return a+e.mins;},0), bau = list.filter(function(e){return e.bau;}).reduce(function(a,e){return a+e.mins;},0);
-    main.appendChild(el('div',{class:'card total'},[
-      el('div',{},[el('div',{class:'label',text:day==='today'?'Today, '+d.todayNice:'Yesterday'}), el('b',{text:fmt(tot)})]),
-      el('div',{class:'sub',style:'text-align:right'},[el('div',{text:'Pebbles '+fmt(tot-bau)}), el('div',{text:'BAU '+fmt(bau)})])
+    var open = S.openDay === k;
+    var name = k === t ? 'Today, ' + niceDay(k) : k === addDays(t, -1) ? 'Yesterday, ' + niceDay(k) : niceDay(k);
+    main.appendChild(el('button',{class:'card total daycard','aria-expanded':open?'true':'false',onclick:function(){ S.openDay = open ? '' : k; render(); }},[
+      el('div',{},[el('div',{class:'label',text:name}), el('b',{text:fmt(tot)})]),
+      el('div',{class:'sub',style:'text-align:right;display:flex;align-items:center'},[
+        el('div',{},[el('div',{text:'Pebbles '+fmt(tot-bau)}), el('div',{text:'BAU '+fmt(bau)}), el('div',{text:list.length+' task'+(list.length===1?'':'s')})]),
+        el('span',{class:'chev',text:open?'▲':'▼'})])
     ]));
-    if (!list.length) main.appendChild(el('div',{class:'sub',text:'Nothing logged yet today.'}));
+    if (!open) return;
+    if (!list.length) main.appendChild(el('div',{class:'sub',style:'padding:0 4px',text:'Nothing logged on this day.'}));
     list.forEach(function(e){
-      var open = S.open === e.id;
-      var card = el('div',{class:'card entry'},[
+      var eo = S.open === e.id;
+      var card = el('div',{class:'card entry',style:'margin-left:12px'},[
         el('div',{class:'row'},[el('div',{},[el('div',{style:'font-weight:600;font-size:14px;line-height:1.3',text:e.label}), el('div',{class:'sub',text:e.sub})]),
-          el('button',{class:'mins',text:fmt(e.mins)+' ›','aria-expanded':open?'true':'false',onclick:function(){ S.open = open?'':e.id; render(); }})])
+          el('button',{class:'mins',text:fmt(e.mins)+' ›','aria-expanded':eo?'true':'false',onclick:function(){ S.open = eo?'':e.id; render(); }})])
       ]);
-      if (open && e.id!=='local') card.appendChild(el('div',{class:'edit'},[
-        el('button',{class:'round','aria-label':'15 minutes less',text:'−',onclick:function(){ e.mins = Math.max(5, e.mins-15); render(); call('tlChange',[e.id,-15]); }}),
-        el('button',{class:'round','aria-label':'15 minutes more',text:'+',onclick:function(){ e.mins += 15; render(); call('tlChange',[e.id,15]); }}),
-        el('button',{class:'del',text:'Delete',onclick:function(){ S.open=''; S.data.entries = S.data.entries.filter(function(x){return x!==e;}); render(); call('tlChange',[e.id,'delete']); }})
-      ]));
+      if (eo && e.id!=='local') {
+        var box = el('input',{id:'m_'+e.id, class:'minbox', inputmode:'numeric', value:String(e.mins), 'aria-label':'Minutes'});
+        box.addEventListener('input', function(){ box.value = box.value.replace(/[^0-9]/g,''); });
+        box.addEventListener('change', function(){ var v = parseInt(box.value,10); if (v>=1 && v<=960) setMins(e, v); else box.value = String(e.mins); });
+        box.addEventListener('keydown', function(ev){ if (ev.key==='Enter') box.blur(); });
+        card.appendChild(el('div',{class:'edit'},[
+          el('button',{class:'round','aria-label':'5 minutes less',text:'−',onclick:function(){ setMins(e, Math.max(1, e.mins-5)); }}),
+          box, el('span',{class:'sub',text:'min'}),
+          el('button',{class:'round','aria-label':'5 minutes more',text:'+',onclick:function(){ setMins(e, Math.min(960, e.mins+5)); }}),
+          el('button',{class:'del',text:'Delete',onclick:function(){ S.open=''; S.data.entries = S.data.entries.filter(function(x){return x!==e;}); render(); call('tlChange',[e.id,'delete']); }})
+        ]));
+      }
       main.appendChild(card);
     });
   });
+}
+
+/* Several quick taps on + or - are sent as one change, a moment after the last tap. */
+var minTimers = {};
+function setMins(e, v){
+  e.mins = v; render();
+  clearTimeout(minTimers[e.id]);
+  minTimers[e.id] = setTimeout(function(){ call('tlChange',[e.id,'set:'+e.mins]); }, 700);
 }
 
 var REPORTS = {};
