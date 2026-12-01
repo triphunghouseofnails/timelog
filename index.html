@@ -71,8 +71,19 @@ input.text:focus,select:focus,button:focus-visible{outline:2px solid #C3623F;out
 .running{border:2px solid #7C3A2D;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
 .clock{font:500 44px 'Playfair Display',Georgia,serif;color:#7C3A2D}
 .clock.paused{opacity:.45}
-.running.waiting{border:1.5px solid #D9CCC4;gap:8px}
-.running.waiting .clock{font-size:30px}
+/* Timer cards: kept compact so more than one fits on a phone screen. */
+.running{gap:6px;padding:10px 12px}
+.running .ttl{font-weight:600;font-size:15px;line-height:1.25}
+.running .clock{font-size:36px;line-height:1}
+.running .btnrow{align-items:center}
+.running .big{min-height:40px;font-size:15px}
+.running .link{min-height:22px;padding:2px 6px;font-size:12px}
+.iconbtn{flex:0 0 40px;width:40px;height:40px;border-radius:50%;border:1.5px solid #7C3A2D;background:#fff;color:#7C3A2D;display:flex;align-items:center;justify-content:center;padding:0}
+.iconbtn svg{width:16px;height:16px;fill:currentColor}
+.running.waiting{border:1.5px solid #D9CCC4;gap:5px}
+.running.waiting .clock{font-size:26px}
+textarea.text.grow{min-height:0;resize:none;overflow:hidden;line-height:1.35;padding:8px 10px;font-size:15px;margin-top:4px}
+.entrysub{white-space:pre-line}
 .timercount{font-size:13px;color:#8a7a72;text-align:center}
 .toast{background:#E6F4EA;border:1px solid #A9D3B8;color:#1E5E36;border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
 .toast.err{background:#FCE1E1;border-color:#E3A3A3;color:#991A1A}
@@ -233,10 +244,10 @@ function pauseTimer(t){ t.pausedAt = nowS(); render(); call('tlPause',[t.id]); }
 function stopTimer(t){
   var n = S.notes[t.id] || '', mins = Math.max(1, Math.round(elapsed(t)/60000));
   dropNote(t.id);
-  S.data.entries.unshift({id:'local', day:'today', label:t.label, sub:'Saving…', mins:mins, bau:t.task==='BAU'});
+  S.data.entries.unshift({id:'local', day:'today', label:timerTitle(t), sub:'Saving…', mins:mins, bau:t.task==='BAU'});
   S.data.pebbles.forEach(function(p){ if (p.id===t.task) p.logged += mins; });
   S.data.timers = S.data.timers.filter(function(x){ return x !== t; });
-  S.toast = {msg:'Saved ' + fmt(mins) + ' to ' + t.label, local:true};
+  S.toast = {msg:'Saved ' + fmt(mins) + ' to ' + timerTitle(t), local:true};
   render(); call('tlStop',[t.id, n]);
 }
 function cancelTimer(t){
@@ -245,10 +256,19 @@ function cancelTimer(t){
   S.toast = {msg:'Timer cancelled. No time was saved.'}; render(); call('tlCancel',[t.id]);
 }
 
+/* Note boxes grow with what is typed, from 2 lines up to about 8. */
+function grow(t){ t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 190) + 'px'; t.style.overflowY = t.scrollHeight > 188 ? 'auto' : 'hidden'; }
+function noteBox(id, value, ph, onInput){
+  var t = el('textarea',{id:id, class:'text grow', rows:'2', maxlength:'1000', placeholder:ph});
+  t.value = value || '';
+  t.addEventListener('input', function(){ grow(t); onInput(t.value); });
+  return t;
+}
 function render(){
   var a = document.activeElement, fid = a && a.id && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') ? a.id : null, sel = null;
   if (fid) { try { sel = [a.selectionStart, a.selectionEnd]; } catch (e) {} }
   draw();
+  [].forEach.call(document.querySelectorAll('textarea.grow'), grow);
   if (fid) { var b = document.getElementById(fid); if (b) { b.focus(); try { if (sel) b.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
 }
 function draw(){
@@ -353,21 +373,26 @@ function catChips(){
   }));
 }
 function noteInput(ph){
-  var i = el('input',{id:'note', class:'text', value:S.note, placeholder:ph, maxlength:'120'});
-  i.addEventListener('input', function(){ S.note = i.value; var b=document.getElementById('bauGo'); if (b) b.disabled = !S.cat; var s=document.getElementById('addGo'); if (s) s.disabled = !addOk(); var t=document.getElementById('addStart'); if (t) t.disabled = !S.cat; });
+  var i = noteBox('note', S.note, ph, function(v){ S.note = v; var b=document.getElementById('bauGo'); if (b) b.disabled = !S.cat; var s=document.getElementById('addGo'); if (s) s.disabled = !addOk(); var t=document.getElementById('addStart'); if (t) t.disabled = !S.cat; });
   return i;
 }
 
 var tick = null;
 /* Notes on a timer: what exactly is being worked on. Saved a moment after typing stops. */
 function timerNoteInput(t){
-  var i = el('input',{id:'note_'+t.id, class:'text', value:S.notes[t.id] || '', maxlength:'200', style:'text-align:left',
-    placeholder:'Notes: what are you working on? (optional)'});
-  i.addEventListener('input', function(){
-    S.notes[t.id] = i.value; t.note = i.value;
-    clearTimeout(noteTimers[t.id]); noteTimers[t.id] = setTimeout(function(){ delete noteTimers[t.id]; call('tlNote',[t.id, i.value]); }, 1200);
+  var i = noteBox('note_'+t.id, S.notes[t.id], 'Notes: what are you working on? One task per line is fine. (optional)', function(v){
+    S.notes[t.id] = v; t.note = v;
+    clearTimeout(noteTimers[t.id]); noteTimers[t.id] = setTimeout(function(){ delete noteTimers[t.id]; call('tlNote',[t.id, v]); }, 1200);
   });
   return el('label',{class:'sub',style:'width:100%;text-align:left'},[i]);
+}
+/* The notes show in their own box, so the title is just the pebble or the BAU type. */
+function timerTitle(t){ return t.task === 'BAU' ? 'BAU: ' + t.cat : t.label; }
+function pauseIcon(paused, fn){
+  var b = el('button',{class:'iconbtn', title:paused ? 'Resume' : 'Pause', 'aria-label':paused ? 'Resume timer' : 'Pause timer', onclick:fn});
+  b.innerHTML = paused ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z"/></svg>'
+    : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="3.6" height="11" rx="1"/><rect x="9.4" y="2.5" width="3.6" height="11" rx="1"/></svg>';
+  return b;
 }
 function timerCard(t, clocks){
   var paused = !!t.pausedAt, ask = S.cancelAsk && S.cancelAsk.id === t.id && Date.now() - S.cancelAsk.at < 4000;
@@ -375,10 +400,10 @@ function timerCard(t, clocks){
   clocks.push(function(){ var s = Math.floor(elapsed(t)/1000);
     clock.textContent = Math.floor(s/3600)+':'+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); });
   return el('div',{class:'card running'+(paused?' waiting':'')},[
-    el('div',{class:'label',text:paused ? 'Timer paused' : 'Timer running'}), el('div',{style:'font-weight:600',text:t.label}), clock,
+    el('div',{class:'label',style:'margin-top:0',text:paused ? 'Timer paused' : 'Timer running'}), el('div',{class:'ttl',text:timerTitle(t)}), clock,
     timerNoteInput(t),
     el('div',{class:'btnrow',style:'width:100%'},[
-      el('button',{class:'ghost',style:'flex:0 0 38%',text:paused ? 'Resume' : 'Pause',onclick:function(){ if (t.pausedAt) resumeTimer(t); else pauseTimer(t); }}),
+      pauseIcon(paused, function(){ if (t.pausedAt) resumeTimer(t); else pauseTimer(t); }),
       el('button',{class:'big',style:'flex:1',text:'Stop and save',onclick:function(){ stopTimer(t); }})]),
     el('button',{class:'link'+(ask?' warn':''),text:ask?'Tap again to cancel. This time will not be saved.':'Cancel timer',onclick:function(){
       if (S.cancelAsk && S.cancelAsk.id === t.id && Date.now() - S.cancelAsk.at < 4000) { cancelTimer(t); return; }
@@ -526,7 +551,7 @@ function viewToday(main, d){
     list.forEach(function(e){
       var eo = S.open === e.id;
       var card = el('div',{class:'card entry',style:'margin-left:12px'},[
-        el('div',{class:'row'},[el('div',{},[el('div',{style:'font-weight:600;font-size:14px;line-height:1.3',text:e.label}), el('div',{class:'sub',text:e.sub})]),
+        el('div',{class:'row'},[el('div',{},[el('div',{style:'font-weight:600;font-size:14px;line-height:1.3',text:e.label}), el('div',{class:'sub entrysub',text:e.sub})]),
           el('button',{class:'mins',text:fmt(e.mins)+' ›','aria-expanded':eo?'true':'false',onclick:function(){ S.open = eo?'':e.id; render(); }})])
       ]);
       if (eo && e.id!=='local') {
