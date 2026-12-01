@@ -72,7 +72,9 @@ input.text:focus,select:focus,button:focus-visible{outline:2px solid #C3623F;out
 .clock{font:500 44px 'Playfair Display',Georgia,serif;color:#7C3A2D}
 .clock.paused{opacity:.45}
 /* Timer cards: kept compact so more than one fits on a phone screen. */
-.running{gap:4px;padding:10px 12px}
+.running{gap:4px;padding:10px 12px;position:relative}
+.running > .iconbtn{position:absolute;top:8px;right:8px}
+.running .ttl, .running > .label{padding:0 44px}
 .running .label{line-height:14px;margin-top:0}
 .running textarea.text.grow{margin-top:2px;padding:6px 10px}
 .running .ttl{font-weight:600;font-size:15px;line-height:1.25}
@@ -404,8 +406,8 @@ function timerCard(t, clocks){
   return el('div',{class:'card running'+(paused?' waiting':'')},[
     el('div',{class:'label',style:'margin-top:0',text:paused ? 'Timer paused' : 'Timer running'}), el('div',{class:'ttl',text:timerTitle(t)}), clock,
     timerNoteInput(t),
+    pauseIcon(paused, function(){ if (t.pausedAt) resumeTimer(t); else pauseTimer(t); }),
     el('div',{class:'btnrow',style:'width:100%'},[
-      pauseIcon(paused, function(){ if (t.pausedAt) resumeTimer(t); else pauseTimer(t); }),
       el('button',{class:'big',style:'flex:1',text:'Stop and save',onclick:function(){ stopTimer(t); }})]),
     el('button',{class:'link'+(ask?' warn':''),text:ask?'Tap again to cancel. This time will not be saved.':'Cancel timer',onclick:function(){
       if (S.cancelAsk && S.cancelAsk.id === t.id && Date.now() - S.cancelAsk.at < 4000) { cancelTimer(t); return; }
