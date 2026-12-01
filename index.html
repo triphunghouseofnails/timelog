@@ -393,7 +393,7 @@ function timerNoteInput(t){
 /* The notes show in their own box, so the title is just the pebble or the BAU type. */
 function timerTitle(t){ return t.task === 'BAU' ? 'BAU: ' + t.cat : t.label; }
 function pauseIcon(paused, fn){
-  var b = el('button',{class:'iconbtn', title:paused ? 'Resume' : 'Pause', 'aria-label':paused ? 'Resume timer' : 'Pause timer', onclick:fn});
+  var b = el('button',{class:'iconbtn', title:paused ? 'Resume (P)' : 'Pause (P)', 'aria-label':paused ? 'Resume timer' : 'Pause timer', onclick:fn});
   b.innerHTML = paused ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z"/></svg>'
     : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="3.6" height="11" rx="1"/><rect x="9.4" y="2.5" width="3.6" height="11" rx="1"/></svg>';
   return b;
@@ -447,7 +447,26 @@ function viewTimer(main, d){
     main.appendChild(el('div',{class:'label seclabel',text:'Other pebbles this sprint (if you help)'}));
     others.forEach(function(p){ main.appendChild(taskButton({id:p.id,name:p.name+' ('+p.owner+')',doneWhen:p.doneWhen}, true)); });
   }
+  main.appendChild(el('div',{class:'timercount',text:'Keyboard shortcuts: S starts a BAU timer. P pauses or resumes the latest timer.'}));
 }
+
+/* Keyboard shortcuts on a computer. Ignored while typing in a box, or with Ctrl, Cmd or Alt held. */
+function pauseOrResumeLatest(){
+  var ts = (S.data && S.data.timers) || [];
+  if (!ts.length) { S.toast = {msg:'No timer open to pause or resume.'}; render(); return; }
+  var on = ts.filter(function(t){ return !t.pausedAt; })[0];
+  if (on) { pauseTimer(on); return; }
+  var last = ts.slice().sort(function(a, b){ return b.pausedAt - a.pausedAt || b.start - a.start; })[0];
+  resumeTimer(last);
+}
+document.addEventListener('keydown', function(ev){
+  if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat || !S.data || S.fb) return;
+  var a = document.activeElement, tag = a && a.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (a && a.isContentEditable)) return;
+  var k = (ev.key || '').toLowerCase();
+  if (k === 's') { ev.preventDefault(); S.tab = 'timer'; S.bau = true; S.cat = ''; S.note = ''; render(); window.scrollTo(0,0); }
+  else if (k === 'p') { ev.preventDefault(); pauseOrResumeLatest(); }
+});
 
 var MAX_MINS = 6000;  // largest single entry: 100 hours
 function addOk(){ var m = parseInt(S.addMins,10); return m>0 && m<=MAX_MINS && (S.addKind!=='bau' ? !!S.addTask : !!S.cat); }
